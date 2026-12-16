@@ -12,7 +12,7 @@ pub(super) use palette::Palette;
 
 pub(super) use editor::{Edit, Editor};
 use gpui::{
-    AsyncApp, Bounds, Context, FontWeight, MouseButton, PathBuilder, Pixels, Size, Window,
+    AsyncApp, Context, FontWeight, MouseButton, PathBuilder, Pixels, Size, Window,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowDecorations, WindowHandle,
     WindowKind, WindowOptions, canvas, div, point, prelude::*, px, rgb, size,
 };
@@ -22,7 +22,7 @@ use statwisp::{
     view::{Meter, SEGMENTS, View},
 };
 
-use super::{Command, Desktop, Event, Proxy};
+use super::{Command, Desktop, Event, Proxy, placement::WindowPlacement};
 
 const TITLE: &str = "StatWisp";
 
@@ -49,6 +49,7 @@ impl Layout {
 impl Page {
     pub fn size(self, settings: &Settings) -> Size<Pixels> {
         match self {
+            Self::Settings if cfg!(target_os = "macos") => size(px(442.), px(620.)),
             Self::Settings => size(px(442.), px(528.)),
             Self::Monitor => {
                 let (width, height) = settings
@@ -65,6 +66,8 @@ impl Page {
 pub(super) struct Panel {
     pub page: Page,
     pub click_through: bool,
+    #[cfg(target_os = "macos")]
+    pub all_spaces: bool,
     can_enable: bool,
     proxy: Proxy,
     view: View,
@@ -91,6 +94,8 @@ impl Panel {
             palette: Palette::for_skin(skin),
             page,
             click_through: app.click_through(page),
+            #[cfg(target_os = "macos")]
+            all_spaces: page == Page::Monitor && settings.draft().macos.all_spaces,
             can_enable: app.supports_click_through && app.tray.is_some(),
             view,
             metrics: settings.draft().metrics.clone(),
@@ -122,7 +127,7 @@ impl Panel {
 
     pub async fn open(
         self,
-        bounds: Bounds<Pixels>,
+        placement: WindowPlacement,
         cx: &mut AsyncApp,
     ) -> Result<WindowHandle<Self>, String> {
         if cx.update(|cx| cx.compositor_name() == "headless") {
@@ -133,8 +138,10 @@ impl Panel {
             (true, "windows") => WindowKind::PopUp,
             _ => WindowKind::Normal,
         };
+        let WindowPlacement { display_id, bounds } = placement;
         let options = WindowOptions {
             kind,
+            display_id,
             focus: !self.click_through,
             titlebar: None,
             app_id: Some("statwisp".into()),
@@ -147,6 +154,13 @@ impl Panel {
         };
         cx.open_window(options, move |window, cx| {
             window.set_window_title(TITLE);
+            #[cfg(target_os = "macos")]
+            if (self.all_spaces || self.click_through)
+                && let Err(error) =
+                    super::macos::configure(window, self.all_spaces, self.click_through)
+            {
+                eprintln!("macOS overlay setup failed: {error}");
+            }
             #[cfg(all(target_os = "linux", feature = "x11"))]
             if cx.compositor_name() == "X11"
                 && let Err(error) =
@@ -487,13 +501,7 @@ pub(super) fn meter_bars(
         .step_by(usize::from(step))
         .rev()
         .map(|index| {
-            let color = match (index + step - 1).min(reading.lit) {
-                _ if index > reading.lit => palette.idle,
-                10 => palette.levels[3],
-                8..=9 => palette.levels[2],
-                6..=7 => palette.levels[1],
-                _ => palette.levels[0],
-            };
+            let color = palette.segment(index, step, reading.lit);
             div()
                 .w(width)
                 .h(height)

@@ -1,12 +1,45 @@
+#[cfg(target_os = "macos")]
+mod menu_bar;
+
 use std::error::Error;
 
-use statwisp::view::View;
+use statwisp::{runtime::Runtime, view::View};
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
 use super::{Command, Event, Proxy};
+
+#[cfg(target_os = "macos")]
+pub(super) fn install_app_menu(cx: &mut gpui::App, proxy: &Proxy) {
+    use gpui::{KeyBinding, Menu, MenuItem};
+
+    gpui::actions!(statwisp, [Restore, OpenMetrics, OpenSettings, Quit]);
+
+    fn handler<A>(proxy: &Proxy, command: Command) -> impl Fn(&A, &mut gpui::App) + use<A> {
+        let proxy = proxy.clone();
+        move |_, _| {
+            let _ = proxy.unbounded_send(Event::Command(command));
+        }
+    }
+
+    cx.on_action::<Restore>(handler(proxy, Command::Restore));
+    cx.on_action::<OpenMetrics>(handler(proxy, Command::Metrics));
+    cx.on_action::<OpenSettings>(handler(proxy, Command::Settings));
+    cx.on_action::<Quit>(handler(proxy, Command::Quit));
+    cx.bind_keys([
+        KeyBinding::new("cmd-,", OpenSettings, None),
+        KeyBinding::new("cmd-q", Quit, None),
+    ]);
+    cx.set_menus([Menu::new("StatWisp").items([
+        MenuItem::action("Restore Interaction", Restore),
+        MenuItem::action("Metrics…", OpenMetrics),
+        MenuItem::action("Settings…", OpenSettings),
+        MenuItem::separator(),
+        MenuItem::action("Quit StatWisp", Quit),
+    ])]);
+}
 
 pub(super) fn install_handlers(proxy: &Proxy) {
     let target = std::sync::Arc::downgrade(proxy);
@@ -15,6 +48,7 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             "overlay" => Command::ToggleOverlay,
             "restore" => Command::Restore,
             "pause" => Command::TogglePause,
+            "metrics" => Command::Metrics,
             "settings" => Command::Settings,
             "quit" => Command::Quit,
             _ => return,
@@ -50,7 +84,22 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             }
         }));
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        let target = std::sync::Arc::downgrade(proxy);
+        TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+            if let TrayIconEvent::Click {
+                button: tray_icon::MouseButton::Left,
+                button_state: tray_icon::MouseButtonState::Up,
+                ..
+            } = event
+                && let Some(proxy) = target.upgrade()
+            {
+                let _ = proxy.unbounded_send(Event::Command(Command::MenuBarClick));
+            }
+        }));
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     TrayIconEvent::set_event_handler(Some(|_: TrayIconEvent| {}));
 }
 
@@ -62,6 +111,8 @@ pub(super) struct Tray {
     traffic: MenuItem,
     overlay: MenuItem,
     pause: MenuItem,
+    #[cfg(target_os = "macos")]
+    menu_bar: menu_bar::MenuBar,
     last: Option<View>,
 }
 
@@ -82,6 +133,8 @@ impl Tray {
             &overlay,
             &MenuItem::with_id("restore", "Restore interaction", true, None),
             &pause,
+            #[cfg(target_os = "macos")]
+            &MenuItem::with_id("metrics", "Metrics…", true, None),
             &MenuItem::with_id("settings", "Settings…", true, None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("quit", "Quit", true, None),
@@ -101,6 +154,8 @@ impl Tray {
             traffic,
             overlay,
             pause,
+            #[cfg(target_os = "macos")]
+            menu_bar: menu_bar::MenuBar::default(),
             last: None,
         })
     }
@@ -109,7 +164,7 @@ impl Tray {
         &mut self,
         view: &View,
         visible: bool,
-        paused: bool,
+        runtime: &Runtime,
         failed: bool,
     ) -> tray_icon::Result<()> {
         set_label(
@@ -124,29 +179,30 @@ impl Tray {
         );
         set_label(
             &self.pause,
-            if paused {
+            if runtime.paused() {
                 "Resume sampling"
             } else {
                 "Pause sampling"
             },
         );
+        #[cfg(target_os = "macos")]
+        self.menu_bar.update(&self.native, runtime, view.level)?;
         if self.last.as_ref() != Some(view) {
             let summary = view.summary();
             let traffic = view.traffic();
             set_label(&self.summary, &summary);
-            set_label(&self.graphics, &view.graphics());
-            set_label(&self.disk, &view.disk());
+            let graphics = view.graphics();
+            let disk = view.disk();
+            set_label(&self.graphics, &graphics);
+            set_label(&self.disk, &disk);
             set_label(&self.traffic, view.status.unwrap_or(&traffic));
-            self.native.set_tooltip(Some(format!(
-                "StatWisp · {}\n{summary}\n{traffic}",
-                view.state()
-            )))?;
+            let tooltip = format!("StatWisp · {}\n{summary}\n{traffic}", view.state());
+            #[cfg(target_os = "macos")]
+            let tooltip = format!("{tooltip}\n{graphics}\n{disk}");
+            self.native.set_tooltip(Some(tooltip))?;
+            #[cfg(not(target_os = "macos"))]
             if self.last.as_ref().and_then(|v| v.level) != view.level {
                 self.native.set_icon(Some(icon(view.level)))?;
-            }
-            #[cfg(target_os = "macos")]
-            if self.last.as_ref().map(|v| &v.cpu) != Some(&view.cpu) {
-                self.native.set_title(Some(&view.cpu.to_string()));
             }
             self.last = Some(view.clone());
         }

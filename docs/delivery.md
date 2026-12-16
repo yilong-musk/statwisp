@@ -9,7 +9,7 @@ The workspace contains a GPUI desktop executable and a one-shot measurement prob
 | `x86_64-unknown-linux-gnu` | Formatting, Clippy, unit tests, WSL2 probe, Xvfb panel and status host checks, Wayland-only build | Verify placement, interaction and real tray hosts in X11 and Wayland sessions |
 | `x86_64-pc-windows-gnu` | Native Windows desktop, probe, six unit tests and [shell checks](#windows-host-check) | Mixed DPI, Explorer restart, sustained resource measurements and distribution |
 | `x86_64-pc-windows-msvc` | Debug type check from Linux with GPUI's placeholder shaders | Compile shaders, link, sample and exercise the Windows shell |
-| `aarch64-apple-darwin` | Supplemental type check from Linux with GPUI's runtime shader source | Build the default Metal library, link, sample and exercise AppKit on a Mac |
+| `aarch64-apple-darwin` | [Native release build](#macos-host-check), Metal shaders, GPU and disk counters, menu bar, click-through recovery, settings, local app bundle and DMG | Desktop and full-screen Spaces transitions, idle resource baseline, signing, notarization and clean-machine testing |
 
 Install the [desktop prerequisites](../README.md#prerequisites) on each native runner. Run the following commands from the workspace root with Rust 1.100.1, then exercise the [desktop checklist](platforms.md).
 
@@ -26,7 +26,40 @@ rustup target add x86_64-pc-windows-msvc
 cargo check --locked --workspace --all-targets --target x86_64-pc-windows-msvc
 ```
 
-GPUI 0.3 generates Apple shader inputs only on Apple hosts. The supplemental macOS check used `gpui_platform/runtime_shaders` with the shader source generated separately from GPUI's build script and supplied to the build directory. Reproduce the default build on macOS with Xcode and its Metal toolchain.
+### macOS host check
+
+On 2026-12-16, an M1 Pro Mac with 16 GiB of memory ran the ARM64 release build on macOS 27.3 (26C5035r) with Xcode 27.1, Metal Toolchain 27A266a and Rust 1.100.1. Formatting, Clippy with warnings denied and six tests in both debug and release profiles passed. The probe returned all eight readings. Both the probe and a separate IOKit registry query reported 851 MiB of system memory in use by the GPU during one check. GPU utilization varied between samples.
+
+![StatWisp on an Apple silicon Mac with network, CPU, RAM, GPU, shared memory and disk readings](images/macos-overlay.png)
+
+The read-only APFS system volume and its Data volume both reported the same cumulative bytes from IOKit. A 128 MiB write with a full sync in a one-second sample produced about 256 MiB/s before the fix and about 128 MiB/s after switching to per-device IOKit counters. Other system activity contributes to these rates.
+
+The menu bar allowed pause, resume, hide and quit. A second launch restored the hidden overlay without resuming paused sampling. With the built-in and external displays at 2×, relaunching with a saved position on the external display restored its display UUID and logical offsets. The status item could disappear on a crowded menu bar. The application menu restored the window from a hidden launch. Command-comma opened Settings and Command-Q quit the app. An opacity, skin and size draft survived multiple sampling intervals and the file changed only on Save. Relaunching loaded the small layout.
+
+The [menu bar widget](images/macos-menu-bar.png) occupied 238 points with eight readings on the external display. On the crowded built-in display, AppKit reported the item occluded and the [narrow layout](images/macos-menu-bar-narrow.png) showed the same eight readings in 142 points. The icon-only setting used 36 points. Checks covered left-click overlay toggling, right-click pause and resume, opening Metrics, removing readings, resetting the selection and switching icon mode.
+
+With click-through and all Spaces enabled, a macOS accessibility hit test at the monitor center reached the application underneath. A second launch restored input. Command-comma opened an interactive Settings window. Saving a change to compact mode and returning to the monitor reapplied click-through. Restore Interaction returned input to the same process. AppKit accepted the all-Spaces flag. Switching between desktops and full-screen apps still needs manual verification.
+
+Run [the macOS packaging script](../packaging/macos.sh) from the workspace root. It generates the app icon, signs the bundle ad hoc and verifies the disk image. The DMG checksum matched and the bundled app passed strict signature verification. A copy of the app launched from a temporary folder after the image was ejected. This local test does not cover Gatekeeper on another Mac, upgrades or notarization.
+
+#### Mac resource observations
+
+Before the menu bar widget was added, with the overlay hidden, the compact status item occupied 36 points and the regular item occupied 70 points with a two-digit CPU percentage. Both tooltips included CPU, RAM and network rates. Two sequential 45-second checks with eight seconds of warm-up and one-second sampling gave the following results. System load varied, so these are preliminary observations.
+
+| Menu bar mode | Median CPU (one core) | 95th percentile CPU | Median resident memory |
+| --- | ---: | ---: | ---: |
+| Compact | 0.22% | 0.92% | 64.2 MiB |
+| CPU title | 1.93% | 2.83% | 76.1 MiB |
+
+Earlier development runs used AC power, Metal and a one-second interval. The machine was busy, including periods of full CPU utilization. Isolated instances overlapped while testing menus and packaging. The following measurements predate the new IOKit counters and compact menu option. Repeat on an idle machine before making release decisions.
+
+| Mode | Samples | Median CPU (one core) | 95th percentile CPU | Median resident memory |
+| --- | ---: | ---: | ---: | ---: |
+| Menu bar only | 300 | 1.08% | 1.91% | 65.5 MiB |
+| Stationary overlay | 300 | 2.13% | 2.96% | 74.2 MiB |
+| Paused with overlay hidden | 60 | 0.00% | 0.01% | 73.1 MiB |
+
+Active runs warmed up for about a minute. The paused spot check followed menu interaction with five seconds of settling time. CPU uses the change in user and system time from `proc_pid_rusage`, converted with the Mach timebase and divided by elapsed monotonic time. Memory uses `ri_resident_size`. Both active CPU medians and menu-only resident memory exceed the [initial review thresholds](#resource-measurement).
 
 ### Windows host check
 
@@ -74,7 +107,7 @@ Advance Windows, macOS and Linux through the same sequence. Each milestone has a
 | 3 · Preferences | Settings editor, atomic saves, instance recovery, optional click-through | Invalid edits preserve the previous file. A relaunch restores interaction. Unavailable options have a visible explanation. |
 | 4 · Distribution | Native Windows package, macOS application bundle and Linux desktop package | Clean-machine installation, launch, upgrade, removal and resource checks pass. Record signing and package prerequisites per OS. |
 
-Stage 0 has Linux sampling evidence. Stages 1 and 2 have a working prototype and require further native verification. Stage 3 includes an editor, atomic saves, reload, single-instance recovery, placement persistence and X11 click-through. Xvfb runs exercised draft retention, saving, external edit conflicts, reloading, reopening near the screen edge and recovery from out-of-bounds placement. Native desktop verification and packaging remain pending.
+Stage 0 has Linux, Windows and macOS sampling evidence. Stages 1 and 2 have a working prototype and require further native verification. Stage 3 includes an editor, atomic saves, reload, single-instance recovery, placement persistence and click-through on macOS and X11. Xvfb runs exercised draft retention, saving, external edit conflicts, reloading, reopening near the screen edge and recovery from out-of-bounds placement. The local macOS bundle covers part of Stage 4. Full desktop acceptance and distribution remain pending.
 
 ### Settings acceptance
 

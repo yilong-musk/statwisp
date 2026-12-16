@@ -16,6 +16,10 @@ pub(crate) enum Edit {
     Size(OverlaySize),
     #[cfg(not(target_os = "windows"))]
     Visibility,
+    #[cfg(target_os = "macos")]
+    AllSpaces,
+    #[cfg(target_os = "macos")]
+    CompactMenuBar,
     Pin,
     ClickThrough,
     All,
@@ -75,6 +79,12 @@ impl Editor {
             #[cfg(not(target_os = "windows"))]
             Edit::Visibility => overlay.visible = !overlay.visible,
             Edit::ClickThrough => overlay.click_through = !overlay.click_through,
+            #[cfg(target_os = "macos")]
+            Edit::AllSpaces => self.draft.macos.all_spaces = !self.draft.macos.all_spaces,
+            #[cfg(target_os = "macos")]
+            Edit::CompactMenuBar => {
+                self.draft.macos.compact_menu_bar = !self.draft.macos.compact_menu_bar
+            }
             Edit::Pin => overlay.always_on_top = !overlay.always_on_top,
             Edit::All => sampling.interfaces.clear(),
             Edit::Interface(index) => {
@@ -225,6 +235,20 @@ impl Editor {
                     "Show overlay at startup",
                     toggle("startup", overlay.visible, Edit::Visibility),
                 ));
+                #[cfg(target_os = "macos")]
+                let settings = settings
+                    .child(row(
+                        "Show overlay on all Spaces",
+                        toggle("spaces", self.draft.macos.all_spaces, Edit::AllSpaces),
+                    ))
+                    .child(row(
+                        "Compact menu bar",
+                        toggle(
+                            "compact",
+                            self.draft.macos.compact_menu_bar,
+                            Edit::CompactMenuBar,
+                        ),
+                    ));
                 settings
             })
             .child(if cx.compositor_name() == "Wayland" {
@@ -240,6 +264,27 @@ impl Editor {
                     toggle("pin", overlay.always_on_top, Edit::Pin),
                 )
             })
+            .when(can_enable, |d| {
+                d.child(row(
+                    "Click-through",
+                    toggle("click-through", overlay.click_through, Edit::ClickThrough),
+                ))
+            })
+            .child(
+                div()
+                    .mt(px(8.))
+                    .text_size(px(12.))
+                    .text_color(rgb(palette.muted))
+                    .child(if cfg!(target_os = "macos") && can_enable {
+                        "To restore clicks, reopen StatWisp or choose Restore Interaction."
+                    } else if cfg!(target_os = "macos") {
+                        "Click-through requires a menu bar item."
+                    } else if can_enable {
+                        "To restore clicks, relaunch StatWisp or use the tray menu."
+                    } else {
+                        "Click-through requires X11 input shapes and an active tray."
+                    }),
+            )
             .child(div().mt(px(10.)).child("Network interfaces"))
             .child(
                 div()
@@ -265,23 +310,6 @@ impl Editor {
                             Edit::Interface(i),
                         )
                     })),
-            )
-            .when(can_enable, |d| {
-                d.child(row(
-                    "Click-through",
-                    toggle("click-through", overlay.click_through, Edit::ClickThrough),
-                ))
-            })
-            .child(
-                div()
-                    .mt(px(8.))
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.muted))
-                    .child(if can_enable {
-                        "To restore clicks, relaunch StatWisp or use the tray menu."
-                    } else {
-                        "Click-through requires X11 input shapes and an active tray."
-                    }),
             )
             .child(
                 div()

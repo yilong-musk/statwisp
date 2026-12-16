@@ -6,11 +6,11 @@ The targets advance together. A platform can offer a different presentation when
 
 | Capability | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| Status surface | Taskbar readings and a notification area icon with CPU gauge, tooltip and menu | Menu bar item with icon, optional CPU title and menu | D-Bus StatusNotifierItem icon and menu where a host exists |
+| Status surface | Taskbar readings and a notification area icon with CPU gauge, tooltip and menu | Menu bar meters, automatic narrow layout, optional CPU icon and native menu | D-Bus StatusNotifierItem icon and menu where a host exists |
 | Exact measurements | Selected readings in the taskbar and all eight in the tray menu | Title for CPU, menu for details | Menu, plus tooltip if the host displays it |
 | Floating panel | Borderless window, monitor-aware placement | Borderless window with native scaling | X11 placement where honored. Wayland compositor controls placement |
 | Topmost mode | Request always-on-top | Request elevated window level and check Spaces behavior | Window-manager request on X11. Omit where unavailable on Wayland |
-| Click-through | Disabled | Disabled | X11 with Shape 1.1 and a tray. Disabled on Wayland |
+| Click-through | Disabled | AppKit with a menu bar item | X11 with Shape 1.1 and a tray. Disabled on Wayland |
 | Recovery | Restore interaction from tray or relaunch | Restore from menu bar or relaunch | Restore from host or relaunch. Interactive window when host is missing |
 
 **Windows taskbar scope.** A non-activating GPUI tool window occupies a free gap to the left of the primary notification area. Explorer retains ownership of all taskbar space. The strip can disappear when applications fill the gap. It requires a horizontal taskbar with a reserved work area, readable button geometry and a visible notification area. The tray and floating panel work independently.
@@ -19,7 +19,7 @@ The targets advance together. A platform can offer a different presentation when
 
 ## GPUI window behavior
 
-The panel requests a transparent, non-resizable client area with an application-drawn drag region. GPUI handles window movement and the OS decides which requests to honor. The Windows backend uses a topmost `PopUp` for pinned panels. macOS uses `Floating`. Unpinned panels use `Normal`. Verify focus, input and scaling on each native backend.
+The panel requests a transparent, non-resizable client area with an application-drawn drag region. GPUI handles window movement and the OS decides which requests to honor. The Windows backend uses a topmost `PopUp` for pinned panels. macOS uses `Floating`. The [AppKit adapter](../crates/statwisp/src/desktop/macos.rs) requests `CanJoinAllSpaces` for the monitor when enabled. Unpinned panels use `Normal`. Verify focus, input and scaling on each native backend.
 
 On X11 the [platform adapter](../crates/statwisp/src/desktop/x11.rs) reads the GPUI window handle and sends the window manager a `_NET_WM_STATE_ABOVE` request. This keeps the panel under window manager control for dragging. Wayland uses an ordinary GPUI window and leaves stacking to the compositor. Recheck the effective behavior after changing the pin preference.
 
@@ -53,11 +53,11 @@ Use the [notification area](https://learn.microsoft.com/en-us/windows/win32/shel
 
 ### macOS
 
-Use an [NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusitem) through the tray backend. Create menu and window resources on the running main loop. The title is optional when horizontal space is limited.
+Use an [NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusitem) through the tray backend. Create menu and window resources on the running main loop. When the full status item is occluded, try two readings per column. The user can also select a single CPU icon in Settings.
 
 - Change appearance, display scale and Spaces. Verify menu readability and avoid taking focus on each sample.
 - Hide every application window. Reopen from the status item, then quit from the menu.
-- Test a crowded menu bar and recovery through a second launch before enabling pass-through.
+- With click-through enabled, check recovery through the Dock, the application menu and a second launch when the menu bar is crowded.
 
 ### Linux
 

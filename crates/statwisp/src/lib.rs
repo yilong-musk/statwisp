@@ -1,10 +1,14 @@
 use std::{ffi::OsStr, time::Instant};
 
 use statwisp_core::{Counters, DeviceCounters, Snapshot, rates};
-use sysinfo::{DiskRefreshKind, Disks, MINIMUM_CPU_UPDATE_INTERVAL, Networks, System};
+#[cfg(not(target_os = "macos"))]
+use sysinfo::{DiskRefreshKind, Disks};
+use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, Networks, System};
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod gpu;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod runtime;
 pub mod settings;
 pub mod view;
@@ -19,9 +23,12 @@ struct Baseline {
 pub struct Sampler {
     system: Option<System>,
     networks: Option<Networks>,
+    #[cfg(not(target_os = "macos"))]
     disks: Option<Disks>,
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     gpu: Option<nvml_wrapper::Nvml>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    gpu: macos::AppleGpu,
     previous: Option<Baseline>,
 }
 
@@ -34,9 +41,12 @@ impl Sampler {
             (system, networks) => Ok(Self {
                 system: system.ok(),
                 networks: networks.ok(),
+                #[cfg(not(target_os = "macos"))]
                 disks: Disks::new().ok(),
                 #[cfg(any(target_os = "windows", target_os = "linux"))]
                 gpu: gpu::init(),
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                gpu: macos::AppleGpu::default(),
                 previous: None,
             }),
         }
@@ -65,23 +75,7 @@ impl Sampler {
             }
         }
 
-        let mut disk = DeviceCounters::new();
-        if let Some(disks) = &mut self.disks {
-            disks.refresh_specifics(true, DiskRefreshKind::nothing().with_io_usage());
-            for volume in disks.iter() {
-                let usage = volume.usage();
-                if usage.total_read_bytes != 0 || usage.total_written_bytes != 0 {
-                    disk.insert(
-                        volume.mount_point().as_os_str().to_owned(),
-                        Counters {
-                            input: usage.total_read_bytes,
-                            output: usage.total_written_bytes,
-                        },
-                    );
-                }
-            }
-        }
-
+        let disk = self.disk_counters();
         let at = Instant::now();
         let mut snapshot = Snapshot {
             at,
@@ -111,6 +105,11 @@ impl Sampler {
         if let Some(gpu) = &self.gpu {
             gpu::sample(gpu, &mut snapshot);
         }
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        self.gpu.sample(
+            &mut snapshot,
+            self.system.as_ref().map_or(0, System::total_memory),
+        );
         if let (Some(dt), Some(before)) = (elapsed, &self.previous) {
             snapshot.network = rates(&before.network, &current, dt);
             snapshot.disk = rates(&before.disk, &disk, dt);
@@ -121,5 +120,32 @@ impl Sampler {
             disk,
         });
         snapshot
+    }
+
+    #[cfg(target_os = "macos")]
+    fn disk_counters(&self) -> DeviceCounters {
+        macos::disk_counters()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn disk_counters(&mut self) -> DeviceCounters {
+        let mut disk = DeviceCounters::new();
+        if let Some(disks) = &mut self.disks {
+            disks.refresh_specifics(true, DiskRefreshKind::nothing().with_io_usage());
+            for volume in disks.iter() {
+                let usage = volume.usage();
+                if usage.total_read_bytes != 0 || usage.total_written_bytes != 0 {
+                    disk.insert(
+                        volume.mount_point().as_os_str().to_owned(),
+                        Counters {
+                            input: usage.total_read_bytes,
+                            output: usage.total_written_bytes,
+                        },
+                    );
+                }
+            }
+        }
+
+        disk
     }
 }

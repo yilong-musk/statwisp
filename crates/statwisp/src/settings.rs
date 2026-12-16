@@ -27,6 +27,8 @@ pub struct Draft {
     pub sampling: Sampling,
     #[serde(default)]
     pub taskbar: Taskbar,
+    #[serde(default)]
+    pub macos: MacOS,
     pub overlay: Overlay,
 }
 
@@ -34,6 +36,13 @@ pub struct Draft {
 #[serde(deny_unknown_fields)]
 pub struct Taskbar {
     pub visible: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct MacOS {
+    pub all_spaces: bool,
+    pub compact_menu_bar: bool,
 }
 
 impl Default for Taskbar {
@@ -111,6 +120,7 @@ impl Metric {
             Self::Cpu => "CPU",
             Self::Ram => "RAM",
             Self::Gpu => "GPU",
+            Self::Vram if cfg!(all(target_os = "macos", target_arch = "aarch64")) => "Shared",
             Self::Vram => "VRAM",
             Self::Read => "Read",
             Self::Write => "Write",
@@ -314,6 +324,14 @@ impl Draft {
             set("sampling", "interfaces", interfaces.into());
         }
         set("taskbar", "visible", self.taskbar.visible.into());
+        if self.macos != active.draft().macos {
+            set("macos", "all_spaces", self.macos.all_spaces.into());
+            set(
+                "macos",
+                "compact_menu_bar",
+                self.macos.compact_menu_bar.into(),
+            );
+        }
         set("overlay", "visible", self.overlay.visible.into());
         set(
             "overlay",
@@ -412,12 +430,18 @@ mod tests {
         );
         let source = fs::read_to_string(&path)?
             .replace("[taskbar]\nvisible = true\n", "")
+            .replace(
+                "[macos]\nall_spaces = false\ncompact_menu_bar = false\n",
+                "",
+            )
             .replace("1000", "1000 # ms")
             .replace("skin = \"classic\"\n", "")
             .replace("size = \"medium\"\n", "");
         assert_eq!(Settings::parse(&source)?, saved);
         draft.overlay.skin = Skin::Graphite;
         draft.taskbar.visible = false;
+        draft.macos.all_spaces = true;
+        draft.macos.compact_menu_bar = true;
         draft.overlay.size = OverlaySize::Small;
         fs::write(&path, &source)?;
         draft.sampling.interval_ms = 0;

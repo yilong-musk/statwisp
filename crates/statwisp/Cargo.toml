@@ -38,5 +38,17 @@ tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] 
 x11rb = { version = "0.13", features = ["shape"], optional = true }
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+iokit = { version = "0.7.0", default-features = false }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "NSActionCell", "NSAppearance", "NSApplication", "NSBezierPath", "NSButton", "NSCell", "NSColor",
+    "NSControl", "NSFont", "NSFontDescriptor", "NSImage", "NSMenu", "NSScreen", "NSStatusBarButton", "NSStatusItem",
+    "NSStringDrawing", "NSTextFieldCell", "NSWindow", "NSView", "block2",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry", "NSString"] }
+raw-window-handle = { version = "0.6", features = ["std"] }
+
 [lints]
 workspace = true

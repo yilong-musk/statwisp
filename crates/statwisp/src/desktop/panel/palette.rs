@@ -24,7 +24,7 @@ pub(in crate::desktop) struct Palette {
 }
 
 impl Palette {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub fn for_taskbar(skin: Skin, light: bool) -> Self {
         let mut palette = Self::for_skin(skin).clone();
         if light {
@@ -48,6 +48,16 @@ impl Palette {
             palette.levels = [0x939ba4, 0xabb3bc, 0xc3cad2, 0xeff3f8];
         }
         palette
+    }
+
+    pub fn segment(&self, index: u8, step: u8, lit: u8) -> u32 {
+        match (index + step - 1).min(lit) {
+            _ if index > lit => self.idle,
+            10 => self.levels[3],
+            8..=9 => self.levels[2],
+            6..=7 => self.levels[1],
+            _ => self.levels[0],
+        }
     }
 
     pub fn for_skin(skin: Skin) -> &'static Self {

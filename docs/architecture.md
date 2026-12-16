@@ -8,7 +8,7 @@ The default starts with the native status item and a 300 × 116 overlay with all
 
 [Overlay on Windows](images/windows-overlay.png) · [Right-click menu](images/windows-menu.png)
 
-The tray icon encodes CPU in coarse steps. On macOS a short title can also show the value. Use text for the exact reading and preserve a visible unavailable state even without color.
+The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default and offers an icon-only mode. Use text for the exact reading and preserve a visible unavailable state even without color.
 
 On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows the selected metrics independently of overlay visibility. The strip shares the overlay’s arrow paths, meter order and segment colors. It adapts contrast to the Windows system theme and combines adjacent segments in pairs on short taskbars. It uses the same commands as the tray. The taskbar has its own window handle and never writes overlay placement.
 
@@ -44,14 +44,14 @@ The [panel](../crates/statwisp/src/desktop/panel.rs) implements GPUI’s `Render
 
 ## Measurement contract
 
-A snapshot carries a monotonic `Instant`, optional CPU, RAM and GPU percentages, video memory usage and capacity in bytes, and optional disk and network rates in bytes per second. All desktop views use the same snapshot and formatting rules. Convert bytes per second to binary units at display time. The command-line probe prints raw B/s.
+A snapshot carries a monotonic `Instant`, optional CPU, RAM and GPU percentages, graphics memory usage and its meter reference in bytes, and optional disk and network rates in bytes per second. All desktop views use the same snapshot and formatting rules. Convert bytes per second to binary units at display time. The command-line probe prints raw B/s.
 
 | Input | Rule | Missing or discontinuous data |
 | --- | --- | --- |
 | CPU | Refresh aggregate CPU usage on the same system object. Display 0–100%. | Suppress the first result, non-finite values and samples outside the timing window. |
 | RAM | Compute 100 × used bytes / total bytes. | A zero denominator or missing system source yields `None`. |
-| GPU | Query utilization and used/total VRAM on NVML device 0. | Each reading can be missing independently. Omit VRAM if the total is zero or used exceeds total. |
-| Disk | Sum changes in cumulative read and write bytes from mounted volumes with available counters. Divide by actual elapsed seconds. | Skip volumes with both cumulative counters at zero. Volume changes or counter resets invalidate one disk interval. |
+| GPU | Read utilization and used/total VRAM on NVML device 0. On Apple silicon, use the IOAccelerator utilization and in-use system memory counters. Physical RAM sets the scale for the Shared meter. | Each reading can be missing independently. Omit VRAM if the total is zero or used exceeds total. |
+| Disk | Divide cumulative byte deltas by actual elapsed seconds. On macOS, use IOBlockStorageDriver registry IDs, excluding virtual interfaces. Each device counts once across all APFS volumes, even when unmounted. Other platforms use mounted volumes. | Keep idle devices on macOS. Skip volumes with two zero counters elsewhere. A device set change or counter reset invalidates one interval. |
 | Network | For each selected interface, subtract previous cumulative counts, sum deltas, divide by actual elapsed seconds. | Empty, renamed, added, removed or reset counters invalidate one interval. Preserve a genuine zero. |
 | Timing | Take a fresh baseline after reconfiguration, wake or resume. | Ignore CPU, disk and network deltas below the library minimum or above three configured periods. RAM, GPU and VRAM can still update. |
 
@@ -75,7 +75,7 @@ Window visibility, click-through and sampling are independent. Hiding a view doe
 
 ## Configuration and storage
 
-The [example](../config/statwisp.example.toml) sets the built-in defaults for both the desktop and the probe. The parser accepts schema 1 and rejects unknown keys. The `taskbar` table and the `overlay.skin` and `overlay.size` fields are optional for compatibility with existing files. The desktop keeps requested preferences separate from effective platform capabilities.
+The [example](../config/statwisp.example.toml) sets the built-in defaults for both the desktop and the probe. The parser accepts schema 1 and rejects unknown keys. The `taskbar` and `macos` tables and the `overlay.skin` and `overlay.size` fields are optional for compatibility with existing files. The desktop keeps requested preferences separate from effective platform capabilities.
 
 | Key | Default | Policy |
 | --- | --- | --- |
@@ -85,7 +85,9 @@ The [example](../config/statwisp.example.toml) sets the built-in defaults for bo
 | `taskbar.visible` | true | Show readings beside the Windows notification area when space permits. Other platforms preserve this value. |
 | `overlay.visible` | true | Restore only when a usable control path remains. |
 | `overlay.always_on_top` | true | Apply when supported. Reloading a changed pin preference recreates the panel. |
-| `overlay.click_through` | false | Require a tested recovery path before enabling. |
+| `overlay.click_through` | false | Pass monitor clicks to the window underneath on macOS or X11 with a working status item. |
+| `macos.all_spaces` | false | Request all desktop Spaces for the monitor only. |
+| `macos.compact_menu_bar` | false | Replace live columns with a CPU icon and retain the tooltip and readings menu. |
 | `overlay.opacity_percent` | 80 | Integer from 20 through 100. Applies to the panel background. Keep text legible. |
 | `overlay.skin` | `"classic"` | Use `"classic"` or `"graphite"`. Older files open in Classic until a skin is saved. |
 | `overlay.size` | `"medium"` | Select `"small"` (248 × 100), `"medium"` (300 × 116) or `"large"` (352 × 136) in logical pixels with the default metrics. Width adapts to the selection. Settings and confirmation windows have independent sizes. |
@@ -108,6 +110,6 @@ Before starting the worker, the [instance guard](../crates/statwisp/src/desktop/
 
 The [placement store](../crates/statwisp/src/desktop/placement.rs) keeps logical offsets from the visible display origin and a display UUID in `statwisp/placement.json` under the user state directory, falling back to local application data. Linux normally uses `~/.local/state/statwisp/placement.json`. The monitor saves on hide, page changes and normal exit. Missing or invalid state falls back to a centered window. A missing display falls back to the primary display. The settings window can move inward to fit while retaining the original monitor position. Wayland skips positioning.
 
-Click-through requires an X11 input shape and a registered status item. Only the monitor can have an empty input region. Settings and recovery open an interactive window. The controller recreates the window when its input mode changes, leaving the sampler intact.
+Click-through requires a registered status item. The monitor uses AppKit’s `ignoresMouseEvents` on macOS and an empty input shape on X11. Settings and recovery open an interactive window. The controller recreates the window when its input mode changes, leaving the sampler intact.
 
 No accounts, telemetry, background network requests, privileged helper or persistent sample history are planned for the first release.

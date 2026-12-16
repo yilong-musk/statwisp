@@ -7,7 +7,7 @@ The probe and desktop prototype share one measurement path. The desktop choices 
 | Concern | Selection | Status |
 | --- | --- | --- |
 | Application language | Rust 2024, toolchain 1.100.1, Cargo workspace, resolver 3 | In use |
-| Measurements | `sysinfo 0.40.4` with `system`, `network` and `disk`, plus `nvml-wrapper 0.13` on Windows and Linux | In use |
+| Measurements | `sysinfo 0.40.4` with `system`, `network` and `disk`, plus `nvml-wrapper 0.13` on Windows and Linux and `iokit 0.7` on macOS | In use |
 | Configuration | `serde` derive and `toml` for validation, `toml_edit` for edits and `tempfile` for replacement | In use |
 | Scheduling | One standard-library worker, interruptible command channel, latest-value slot | In use |
 | Desktop lifecycle | `gpui_platform` application with explicit quit and a `futures` channel | In use |
@@ -21,7 +21,9 @@ All application logic, UI definitions and target-specific adapters are written i
 
 ## 1. Use an independent measurement layer
 
-Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html), `Disks` and [Networks](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.Networks.html) per sampler. Read [cumulative network counters](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.NetworkData.html) to handle timing drift and resets explicitly. Apply the same calculation to cumulative volume I/O counters. Refresh only the disk I/O fields.
+Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html) and [Networks](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.Networks.html) per sampler. Read [cumulative network counters](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.NetworkData.html) to handle timing drift and resets explicitly. On Windows and Linux, keep a long-lived `Disks` instance and refresh only the volume I/O counters. Apply the same delta calculation to all disk counters.
+
+The [macOS adapter](../crates/statwisp/src/macos.rs) reads storage driver statistics from IOKit on each sample to handle device changes. On Apple silicon it caches the accelerator service and reads utilization and shared memory from its performance statistics. If the service stops returning statistics, the next sample looks it up again.
 
 The [GPU adapter](../crates/statwisp/src/gpu.rs) loads the NVIDIA driver library once per sampler on Windows and Linux. It reads utilization and memory in the worker without spawning a helper process. A missing driver leaves GPU and VRAM unavailable.
 
@@ -39,7 +41,9 @@ GPUI owns the main thread and window lifecycle. Explicit quit keeps the foregrou
 
 Use [tray-icon](https://docs.rs/tray-icon/latest/tray_icon/) and its re-exported menu types. It provides a common event path for the Windows notification area, AppKit status items and Linux StatusNotifierItem. On Linux disable the default features and enable `ksni`. Inspect the resolved feature tree to ensure no dependency re-enables the GTK backend. Create the status item after the main loop has started, especially on macOS.
 
-Pass a compact presentation containing an icon level, optional title, tooltip and menu labels to each adapter. Keep native menu objects on their owner thread. Do not assume a successful constructor means a panel is displaying the icon. If the host cannot be monitored, keep the interactive window available.
+The [macOS menu bar adapter](../crates/statwisp/src/desktop/tray/menu_bar.rs) draws an AppKit image in the existing status button. It shares compact number formatting, column grouping, status labels and meter colors with the Windows taskbar. It skips image replacement when only unselected readings change. When AppKit reports an occluded status window with a visible menu bar, the adapter pairs adjacent readings until the screen or metric selection changes.
+
+Pass the current readings, icon level, tooltip and menu labels to each adapter. Keep native menu objects on their owner thread. Do not assume a successful constructor means a panel is displaying the icon. If the host cannot be monitored, keep the interactive window available.
 
 On Linux the [host observer](../crates/statwisp/src/desktop/host.rs) uses `zbus` to receive watcher ownership changes and host signals. The tray backend checks for a registered host when constructing the item. Losing the host releases the item and restores an interactive panel. A later registration reuses the same sampler.
 

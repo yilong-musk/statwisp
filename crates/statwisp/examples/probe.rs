@@ -34,13 +34,20 @@ fn run() -> Result<(), String> {
     );
     let vram = snapshot.vram.map_or_else(
         || "--".into(),
-        |m| format!("{} / {} MiB", m.used >> 20, m.total >> 20),
+        |m| {
+            if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                format!("{} MiB", m.used >> 20)
+            } else {
+                format!("{} / {} MiB", m.used >> 20, m.total >> 20)
+            }
+        },
     );
     println!(
-        "CPU {}  RAM {}  {network}  {disk}  GPU {}  VRAM {vram}",
+        "CPU {}  RAM {}  {network}  {disk}  GPU {}  {} {vram}",
         percent(snapshot.cpu_percent),
         percent(snapshot.memory_percent),
-        percent(snapshot.gpu_percent)
+        percent(snapshot.gpu_percent),
+        statwisp::settings::Metric::Vram.label(),
     );
     Ok(())
 }

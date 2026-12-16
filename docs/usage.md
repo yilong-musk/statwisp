@@ -8,20 +8,42 @@ Drag the header to move the overlay. **Right-click anywhere on the monitor** to 
 
 By default, the overlay keeps download and upload rates in the draggable header. The down arrow marks downloads and the up arrow marks uploads. Six vertical meters below the header light up from the bottom and show their readings underneath.
 
-- CPU, RAM, GPU and VRAM use ten segments, each covering ten percentage points. VRAM shows used and total memory on the first NVIDIA GPU.
+- CPU, RAM and GPU use ten segments, each covering ten percentage points.
+- On Apple silicon, **Shared** shows GiB of system memory in use by the GPU. The segments show its share of physical RAM. This memory is already part of system usage. Keep the existing `vram` key in your metric list.
+- On Windows and Linux with NVIDIA NVML, **VRAM** shows used and total memory on the first GPU. Its segments show the percentage in use.
 - Disk reads and writes share a logarithmic scale. Idle rates leave all segments dark. The first segment covers up to 4 KiB/s. Each additional segment quadruples the upper bound, reaching 1 GiB/s at ten segments. Higher rates still appear in the numeric readout.
 
-GPU readings require NVML from the NVIDIA driver on Windows or Linux. Missing readings appear as `--`.
+Missing readings appear as `--`. GPU counters depend on driver support and are unavailable on Intel Macs.
 
 CPU usage, disk rates and network rates appear after one full interval. Hiding the overlay keeps the tray running. Without a tray, the menu omits the option to hide the overlay and closing it asks whether to quit.
 
 ## Choose and order metrics
 
-Right-click the overlay and choose **Metrics…**. On Windows, the taskbar widget and tray icon offer the same shortcut. You can also open **Settings → Displayed metrics → Edit…**. Use **↑** and **↓** to move a reading. **Remove** moves it to the available list and **+ Add** appends it to the visible list. Keep at least one reading. **Reset defaults** restores all eight in the original order.
+Right-click the overlay and choose **Metrics…**. The Windows taskbar widget, Windows tray icon and macOS menu bar readings offer the same shortcut. You can also open **Settings → Displayed metrics → Edit…**. Use **↑** and **↓** to move a reading. **Remove** moves it to the available list and **+ Add** appends it to the visible list. Keep at least one reading. **Reset defaults** restores all eight in the original order.
 
 ![Displayed metrics editor](images/windows-metrics.png)
 
-Changes save immediately and resize the overlay and taskbar widget while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The tray details always include all readings.
+Changes save immediately and resize the overlay, Windows taskbar widget and macOS menu bar readings while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The tray details always include all readings.
+
+## macOS controls
+
+The menu bar shows the selected metrics in order. Neighboring download and upload rates share one column. Other columns pair each value with a segmented meter. Network and disk rates use `K`, `M` and `G` for KiB/s, MiB/s and GiB/s. **Shared** uses GiB.
+
+| Full width | Narrow layout |
+| --- | --- |
+| ![Full menu bar readings](images/macos-menu-bar.png) | ![Two readings in each column](images/macos-menu-bar-narrow.png) |
+
+Click the readings to show or hide the overlay. Hover for all eight values. Right-click to pause, restore interaction, open **Metrics…** or change settings.
+
+If macOS hides the full item, StatWisp tries a narrower layout with two readings per column. The arrows show download and upload. **C**, **M**, **G**, **S**, **R** and **W** stand for CPU, RAM, GPU, shared memory, disk reads and disk writes. The full layout returns on a display or metric selection change if space permits. If the menu bar is still crowded, activate StatWisp from the Dock and choose **StatWisp → Metrics…** to select fewer readings.
+
+Press **⌘,** while StatWisp is active or use **Settings…** in the menu bar. The following options default to off. Choose **Save** and **Back** to apply them to the monitor.
+
+- **Compact menu bar** replaces all columns with one CPU icon. Click it to open the menu.
+- **Show overlay on all Spaces** keeps the monitor visible across regular desktops. Settings stays on one desktop. Full-screen apps can cover the monitor.
+- **Click-through** sends clicks to the app underneath. Reopen StatWisp from the Dock or choose **StatWisp → Restore Interaction** to move the monitor again. Turn off **Click-through** and save for a permanent change.
+
+Press **⌘Q** to quit.
 
 ## Windows taskbar
 
@@ -70,6 +92,6 @@ The three sizes below use Graphite at 80% background opacity on Windows.
 
 Launch StatWisp again in the same desktop session to bring back an interactive window. The original process keeps its configuration path, pause state and any open settings draft. To start with a different configuration file, quit the current instance first.
 
-On X11 with an active tray and X Shape input support, **Settings → Click-through** lets mouse clicks reach the window underneath the monitor. Save and return to the monitor to enable it. Choose **Restore interaction** in the tray or relaunch StatWisp to regain control. Losing the tray also restores input. These recovery actions leave the saved preference intact. Saving, reloading or explicitly showing the hidden overlay from the tray reapplies it.
+With a working status item on macOS or an X11 tray with X Shape input support, **Settings → Click-through** lets mouse clicks reach the window underneath the monitor. Save and return to the monitor to enable it. Choose **Restore interaction** in the tray or relaunch StatWisp to regain control. Losing the tray also restores input. These recovery actions leave the saved preference intact. Saving, reloading or explicitly showing the hidden overlay from the tray reapplies it.
 
 The monitor remembers its position when hidden, when switching pages and on normal quit. Where GPUI exposes placement, StatWisp fits the window within the reported display area when it reopens. Wayland controls placement. On X11 the window manager decides whether to honor **Always on top**.

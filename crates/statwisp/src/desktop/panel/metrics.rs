@@ -56,6 +56,8 @@ impl MetricsEditor {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             kind: if cfg!(target_os = "windows") {
                 WindowKind::PopUp
+            } else if cfg!(target_os = "macos") && settings.overlay().always_on_top {
+                WindowKind::Floating
             } else {
                 WindowKind::Normal
             },
@@ -134,6 +136,8 @@ impl MetricsEditor {
         let palette = self.palette;
         let id = metric as usize;
         let name = match metric {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            Metric::Vram => "GPU shared memory",
             Metric::Read => "Disk read",
             Metric::Write => "Disk write",
             _ => metric.label(),

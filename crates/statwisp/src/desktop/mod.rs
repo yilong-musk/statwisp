@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 mod host;
 mod instance;
+#[cfg(target_os = "macos")]
+mod macos;
 mod panel;
 mod placement;
 #[cfg(target_os = "windows")]
@@ -25,6 +27,24 @@ use statwisp::{runtime::Runtime, settings::Settings, view::View};
 use panel::{Edit, Editor, MetricEdit, MetricsEditor, Page, Panel};
 use placement::Placement;
 use tray::Tray;
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use statwisp::settings::Metric;
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn columns(metrics: &[Metric]) -> impl Iterator<Item = (&[Metric], i32)> {
+    metrics
+        .chunk_by(|a, b| a.is_network() && b.is_network())
+        .map(|column| {
+            let width = match column[0] {
+                Metric::Download | Metric::Upload => 42,
+                Metric::Cpu | Metric::Ram | Metric::Gpu => 25,
+                Metric::Vram => 33,
+                Metric::Read | Metric::Write => 29,
+            };
+            (column, width)
+        })
+}
 
 type Proxy = Arc<mpsc::UnboundedSender<Event>>;
 
@@ -65,6 +85,8 @@ enum Surface {
 enum Command {
     #[cfg(target_os = "windows")]
     SetVisibility(Surface, bool),
+    #[cfg(target_os = "macos")]
+    MenuBarClick,
     TogglePause,
     ToggleOverlay,
     Close,
@@ -130,6 +152,8 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
     });
     app.run(move |cx| {
         tray::install_handlers(&proxy);
+        #[cfg(target_os = "macos")]
+        tray::install_app_menu(cx, &proxy);
         let wake = proxy.clone();
         cx.on_system_wake(move |_| {
             let _ = wake.unbounded_send(Event::Wake);
@@ -144,7 +168,7 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
         #[cfg(all(target_os = "linux", feature = "x11"))]
         let supports_click_through = cx.compositor_name() == "X11" && x11::supports_input_shape();
         #[cfg(not(all(target_os = "linux", feature = "x11")))]
-        let supports_click_through = false;
+        let supports_click_through = cfg!(target_os = "macos");
         let desktop = Desktop {
             supports_click_through,
             force_interactive: false,
@@ -220,6 +244,22 @@ impl Desktop {
         Ok(())
     }
 
+    fn toggle_overlay(&mut self, cx: &mut AsyncApp) -> Option<Page> {
+        if self.window.is_some() {
+            if self.tray.is_none() {
+                return Some(Page::ConfirmQuit);
+            }
+            self.hide(cx);
+            return None;
+        }
+        self.force_interactive = false;
+        #[cfg(target_os = "macos")]
+        if !self.click_through(Page::Monitor) {
+            cx.update(|cx| cx.activate(true));
+        }
+        Some(Page::Monitor)
+    }
+
     fn register(&mut self) {
         match Tray::new() {
             Ok(tray) => self.tray = Some(tray),
@@ -272,6 +312,13 @@ impl Desktop {
                 && let Some(handle) = self.status_menu.take()
             {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+            #[cfg(target_os = "macos")]
+            if matches!(
+                event,
+                Event::Command(Command::Settings | Command::Metrics | Command::Restore)
+            ) {
+                cx.update(|cx| cx.activate(true));
             }
             let mut show = None;
             match event {
@@ -380,11 +427,15 @@ impl Desktop {
                         };
                         self.sync_metrics_editor(error, cx);
                     }
-                    Command::ToggleOverlay if self.window.is_none() => {
-                        self.force_interactive = false;
-                        show = Some(Page::Monitor);
+                    #[cfg(target_os = "macos")]
+                    Command::MenuBarClick => {
+                        if self.runtime.settings().draft().macos.compact_menu_bar {
+                            continue;
+                        }
+                        show = self.toggle_overlay(cx);
                     }
-                    Command::Close | Command::ToggleOverlay => {
+                    Command::ToggleOverlay => show = self.toggle_overlay(cx),
+                    Command::Close => {
                         if self.tray.is_some() {
                             self.hide(cx);
                         } else {
@@ -478,6 +529,13 @@ impl Desktop {
             if let Some(handle) = self.window {
                 let reopen = handle
                     .update(cx, |panel, window, cx| {
+                        #[cfg(target_os = "macos")]
+                        if panel.all_spaces
+                            != (page == Page::Monitor
+                                && self.runtime.settings().draft().macos.all_spaces)
+                        {
+                            return true;
+                        }
                         if panel.click_through != self.click_through(page) {
                             return true;
                         }
@@ -487,10 +545,11 @@ impl Desktop {
                         if panel.page == Page::Monitor {
                             self.placement.remember(window, cx);
                         }
-                        self.placement
-                            .bounds(page.size(self.runtime.settings()), cx)
-                            .origin
-                            != window.window_bounds().get_bounds().origin
+                        let target = self
+                            .placement
+                            .resolve(page.size(self.runtime.settings()), cx);
+                        target.display_id != window.display(cx).map(|display| display.id())
+                            || target.bounds.origin != window.window_bounds().get_bounds().origin
                     })
                     .map_err(|e| e.to_string())?;
                 if reopen {
@@ -512,7 +571,7 @@ impl Desktop {
             && let Err(error) = tray.update(
                 &view,
                 self.window.is_some(),
-                self.runtime.paused(),
+                &self.runtime,
                 self.renderer_failed,
             )
         {
@@ -557,11 +616,11 @@ impl Desktop {
 
     async fn show(&mut self, page: Page, view: &View, cx: &mut AsyncApp) -> Result<(), String> {
         let panel = Panel::new(self, page, view.clone());
-        let bounds = cx.update(|cx| {
+        let placement = cx.update(|cx| {
             self.placement
-                .bounds(page.size(self.runtime.settings()), cx)
+                .resolve(page.size(self.runtime.settings()), cx)
         });
-        match panel.open(bounds, cx).await {
+        match panel.open(placement, cx).await {
             Ok(handle) => {
                 self.window = Some(handle);
                 self.renderer_failed = false;

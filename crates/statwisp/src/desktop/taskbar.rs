@@ -14,26 +14,12 @@ use statwisp::{
 use winsafe::HWND;
 
 use super::{
-    Command, Event, Proxy,
+    Command, Event, Proxy, columns,
     panel::{Palette, meter_bars, network_rates},
 };
 use shell::Slot;
 pub(super) use shell::Space;
 
-const NETWORK_WIDTH: i32 = 42;
-fn columns(metrics: &[Metric]) -> impl Iterator<Item = (&[Metric], i32)> {
-    metrics
-        .chunk_by(|a, b| a.is_network() && b.is_network())
-        .map(|column| {
-            let width = match column[0] {
-                Metric::Download | Metric::Upload => NETWORK_WIDTH,
-                Metric::Cpu | Metric::Ram | Metric::Gpu => 25,
-                Metric::Vram => 33,
-                Metric::Read | Metric::Write => 29,
-            };
-            (column, width)
-        })
-}
 const VALUE_SIZE: f32 = 9.;
 const TITLE: &str = "StatWisp Taskbar";
 
@@ -217,40 +203,37 @@ impl Render for Readings {
                 let _ = right.unbounded_send(Event::StatusMenu(position));
             })
             .overflow_hidden()
-            .map(|panel| match self.view.status {
-                Some(status) if window.viewport_size().width >= px(120.) => {
-                    panel.child(format!("StatWisp · {status}"))
+            .map(|panel| {
+                match self
+                    .view
+                    .taskbar_status(window.viewport_size().width.into())
+                {
+                    Some(status) => panel.child(status),
+                    None => panel.children(columns(&self.metrics).map(|(column, width)| {
+                        let metric = column[0];
+                        if metric.is_network() {
+                            network_rates(
+                                &self.view,
+                                column,
+                                &palette,
+                                px(width as f32),
+                                px(VALUE_SIZE),
+                            )
+                            .flex_col()
+                            .when(!short, |rates| rates.gap(px(4.)))
+                            .into_any_element()
+                        } else {
+                            meter(
+                                metric.label(),
+                                self.view.meter(metric),
+                                &palette,
+                                width,
+                                short,
+                            )
+                            .into_any_element()
+                        }
+                    })),
                 }
-                Some(status) if window.viewport_size().width >= px(65.) => panel.child(status),
-                Some(status) => panel.child(match status {
-                    "Paused" => "Ⅱ",
-                    "Starting" => "…",
-                    _ => "--",
-                }),
-                None => panel.children(columns(&self.metrics).map(|(column, width)| {
-                    let metric = column[0];
-                    if metric.is_network() {
-                        network_rates(
-                            &self.view,
-                            column,
-                            &palette,
-                            px(width as f32),
-                            px(VALUE_SIZE),
-                        )
-                        .flex_col()
-                        .when(!short, |rates| rates.gap(px(4.)))
-                        .into_any_element()
-                    } else {
-                        meter(
-                            metric.label(),
-                            self.view.meter(metric),
-                            &palette,
-                            width,
-                            short,
-                        )
-                        .into_any_element()
-                    }
-                })),
             })
     }
 }

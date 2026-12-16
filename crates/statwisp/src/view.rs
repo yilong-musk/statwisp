@@ -85,6 +85,22 @@ impl View {
         }
     }
 
+    pub fn taskbar_status(&self, width: f32) -> Option<String> {
+        let status = self.status?;
+        Some(if width >= 120. {
+            format!("StatWisp · {status}")
+        } else if width >= 65. {
+            status.into()
+        } else {
+            match status {
+                "Paused" => "Ⅱ",
+                "Starting" => "…",
+                _ => "--",
+            }
+            .into()
+        })
+    }
+
     pub fn state(&self) -> &'static str {
         self.status.unwrap_or("Live")
     }
@@ -107,7 +123,7 @@ impl View {
     }
 
     pub fn graphics(&self) -> String {
-        format!("GPU {}    VRAM {}", self.gpu, self.vram)
+        format!("GPU {}    {} {}", self.gpu, Metric::Vram.label(), self.vram)
     }
 
     pub fn disk(&self) -> String {
@@ -140,6 +156,20 @@ fn video_memory(memory: Option<VideoMemory>, format: Format) -> Meter {
     };
     let gib = 1024_f64.powi(3);
     let used = memory.used as f64 / gib;
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        return Meter {
+            value: match format {
+                Format::Full => format!("{used:.1}"),
+                Format::Compact => format!("{used:.1}G"),
+            },
+            unit: if format == Format::Full {
+                "GiB".into()
+            } else {
+                String::new()
+            },
+            lit: percentage_segments(memory.percent()),
+        };
+    }
     let total = memory.total as f64 / gib;
     let (value, unit) = match format {
         Format::Full => {

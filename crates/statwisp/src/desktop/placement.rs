@@ -1,6 +1,6 @@
 use std::{fs, io, path::PathBuf};
 
-use gpui::{App, Bounds, Pixels, Size, Window, point, px};
+use gpui::{App, Bounds, DisplayId, Pixels, Size, Window, point, px};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
@@ -16,6 +16,11 @@ pub(super) struct Placement {
     saved: Option<Position>,
 }
 
+pub(super) struct WindowPlacement {
+    pub display_id: Option<DisplayId>,
+    pub bounds: Bounds<Pixels>,
+}
+
 impl Placement {
     pub fn load() -> Self {
         let path = dirs::state_dir()
@@ -28,8 +33,11 @@ impl Placement {
         Self { path, saved }
     }
 
-    pub fn bounds(&self, size: Size<Pixels>, cx: &App) -> Bounds<Pixels> {
-        let centered = || Bounds::centered(None, size, cx);
+    pub fn resolve(&self, size: Size<Pixels>, cx: &App) -> WindowPlacement {
+        let centered = || WindowPlacement {
+            display_id: cx.primary_display().map(|display| display.id()),
+            bounds: Bounds::centered(None, size, cx),
+        };
         let Some(saved) = &self.saved else {
             return centered();
         };
@@ -52,7 +60,10 @@ impl Placement {
             px(saved.x).clamp(px(0.), (area.size.width - size.width).max(px(0.))),
             px(saved.y).clamp(px(0.), (area.size.height - size.height).max(px(0.))),
         );
-        Bounds::new(area.origin + offset, size)
+        WindowPlacement {
+            display_id: Some(display.id()),
+            bounds: Bounds::new(area.origin + offset, size),
+        }
     }
 
     pub fn remember(&mut self, window: &Window, cx: &App) {

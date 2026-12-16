@@ -15,3 +15,7 @@ click_through = false
 opacity_percent = 80
 skin = "classic"
 size = "medium"
+
+[macos]
+all_spaces = false
+compact_menu_bar = false
