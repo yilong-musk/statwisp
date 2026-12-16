@@ -1,0 +1,14 @@
+/target/
+**/*.rs.bk
+
+/statwisp.toml
+/config/statwisp.toml
+/config/*.local.toml
+.env
+.env.*
+!.env.example
+
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

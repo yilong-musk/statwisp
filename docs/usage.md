@@ -1,0 +1,75 @@
+# Using StatWisp
+
+[Build and run StatWisp](../README.md#run-from-source) before following this guide.
+
+Drag the header to move the overlay. **Right-click anywhere on the monitor** to pause or resume sampling, open settings, hide the overlay or quit. Select an action with a click or use the arrow keys and Enter. Press Escape or click outside the menu to dismiss it.
+
+## Read the meters
+
+By default, the overlay keeps download and upload rates in the draggable header. The down arrow marks downloads and the up arrow marks uploads. Six vertical meters below the header light up from the bottom and show their readings underneath.
+
+- CPU, RAM, GPU and VRAM use ten segments, each covering ten percentage points. VRAM shows used and total memory on the first NVIDIA GPU.
+- Disk reads and writes share a logarithmic scale. Idle rates leave all segments dark. The first segment covers up to 4 KiB/s. Each additional segment quadruples the upper bound, reaching 1 GiB/s at ten segments. Higher rates still appear in the numeric readout.
+
+GPU readings require NVML from the NVIDIA driver on Windows or Linux. Missing readings appear as `--`.
+
+CPU usage, disk rates and network rates appear after one full interval. Hiding the overlay keeps the tray running. Without a tray, the menu omits the option to hide the overlay and closing it asks whether to quit.
+
+## Choose and order metrics
+
+Right-click the overlay and choose **Metrics…**. On Windows, the taskbar widget and tray icon offer the same shortcut. You can also open **Settings → Displayed metrics → Edit…**. Use **↑** and **↓** to move a reading. **Remove** moves it to the available list and **+ Add** appends it to the visible list. Keep at least one reading. **Reset defaults** restores all eight in the original order.
+
+![Displayed metrics editor](images/windows-metrics.png)
+
+Changes save immediately and resize the overlay and taskbar widget while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The tray details always include all readings.
+
+## Windows taskbar
+
+![StatWisp context menu on Windows](images/windows-menu.png)
+
+The default layout uses 208 logical pixels of taskbar width. Download and upload speeds sit beside six vertical meters for CPU, RAM, GPU, VRAM, disk reads and disk writes. For network and disk rates, `K` means KiB/s, `M` means MiB/s and `G` means GiB/s. VRAM shows used and total GiB, for example `0.9/2G`. The overlay and tray menu retain the full units and precision.
+
+Right-click the overlay, taskbar readings or tray icon to switch **Overlay** and **Taskbar widget** on or off independently. Each switch saves its setting immediately. With both off, right-click the tray icon to bring either one back. The same menu also offers **Pause sampling** or **Resume sampling**, **Settings…** and **Quit**.
+
+Left-click the readings to temporarily show or hide the overlay. Left-click the tray icon for the detailed native menu, including **Restore interaction**.
+
+![Windows taskbar readings](images/windows-taskbar.png)
+
+The readings occupy free space immediately left of the notification area on the primary horizontal taskbar. StatWisp checks the layout once a second. The strip hides when space runs out, when a full-screen app covers the display or when the taskbar layout cannot be verified. Auto-hide and vertical taskbars are unsupported. The tray menu remains available.
+
+## Settings
+
+Open **Settings…** to see the active configuration path. The desktop uses the [per-user configuration](architecture.md#configuration-and-storage) by default. If that file is missing, the app starts with built-in defaults.
+
+To try different settings, quit StatWisp and copy [the example](../config/statwisp.example.toml) to `config/statwisp.local.toml`. Git ignores this copy. Run the following command from the workspace root.
+
+```sh
+cargo run --locked -- config/statwisp.local.toml
+```
+
+The desktop saves changes to the file you pass in. Keep the original example unchanged because it also supplies the defaults for new builds.
+
+- Choose **Overlay size** in Settings. With the default metrics, **Small** is 248 × 100, **Medium** is 300 × 116 and **Large** is 352 × 136 logical pixels. The app uses Medium when no size is saved. Select **Save**, then **Back** to use the new size. Width adjusts to the selected metrics.
+- Choose a **Skin** to preview its colors in Settings. **Classic** is the default with colored meters. **Graphite** uses muted gray tones across the monitor, context menu and settings. Select **Save**, then **Back** to see the monitor.
+- Background opacity defaults to 80% and adjusts in five percentage points. Existing files keep their saved opacity. Sampling intervals adjust in 500 ms steps. Select one or more network interfaces, or choose **All** to clear the filter. The editor includes configured interfaces even when disconnected.
+- On Windows, the **Overlay** switch in the right-click menu also controls startup visibility. Other platforms have **Show overlay at startup** in Settings. **Always on top** requests pinning where supported. Wayland controls stacking.
+- **Save** writes and applies the draft. **Discard** returns to the monitor without applying it. **Reload file** replaces the draft and active settings with a valid external edit. Exact intervals and opacity values can also be set in TOML.
+- If the file contains invalid or conflicting changes, Save leaves it untouched. Correct the file if necessary and reload before editing again. Paused sampling stays paused.
+
+### Size previews
+
+The three sizes below use Graphite at 80% background opacity on Windows.
+
+| Overlay size | Windows preview |
+| --- | --- |
+| Large · 352 × 136 | ![Large overlay](images/windows-graphite.png) |
+| Medium · 300 × 116 | ![Medium overlay](images/windows-medium.png) |
+| Small · 248 × 100 | ![Small overlay](images/windows-small.png) |
+
+## Restore the overlay
+
+Launch StatWisp again in the same desktop session to bring back an interactive window. The original process keeps its configuration path, pause state and any open settings draft. To start with a different configuration file, quit the current instance first.
+
+On X11 with an active tray and X Shape input support, **Settings → Click-through** lets mouse clicks reach the window underneath the monitor. Save and return to the monitor to enable it. Choose **Restore interaction** in the tray or relaunch StatWisp to regain control. Losing the tray also restores input. These recovery actions leave the saved preference intact. Saving, reloading or explicitly showing the hidden overlay from the tray reapplies it.
+
+The monitor remembers its position when hidden, when switching pages and on normal quit. Where GPUI exposes placement, StatWisp fits the window within the reported display area when it reopens. Wayland controls placement. On X11 the window manager decides whether to honor **Always on top**.

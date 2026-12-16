@@ -1,0 +1,42 @@
+[package]
+name = "statwisp"
+description = "Desktop system monitor with a floating overlay and native status menus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["x11"]
+x11 = ["gpui_platform/x11", "dep:raw-window-handle", "dep:x11rb"]
+
+[dependencies]
+dirs = "7"
+futures = "0.3"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "font-kit"] }
+notify = "8.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+statwisp-core = { path = "../statwisp-core" }
+sysinfo = { version = "=0.40.4", default-features = false, features = ["system", "network", "disk"] }
+tempfile = "3.27"
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
+toml_edit = "0.25"
+tray-icon = { version = "0.25.1", default-features = false }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+nvml-wrapper = "0.13"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+uiautomation = { version = "0.24", default-features = false, features = ["input"] }
+winsafe = { version = "0.0.29", features = ["advapi", "ole"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = { version = "0.6", optional = true }
+tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
+x11rb = { version = "0.13", features = ["shape"], optional = true }
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+
+[lints]
+workspace = true
