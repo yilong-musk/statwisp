@@ -44,8 +44,10 @@ Keep each pull request focused. Explain the user-visible effect, list the checks
 
 ## Merge a pull request
 
-The maintainer can merge without a second reviewer. Resolve open review threads and wait for the Linux, macOS and Windows checks to pass. Update the branch if there are conflicts. Use a descriptive PR title because it becomes the squash commit title.
+Pull requests into `main` require approval from at least one human reviewer with write access. New commits that change the diff dismiss previous approvals. Only repository administrators may [bypass the approval requirement](https://github.com/yilong-musk/statwisp/rules/29704047) when manually merging a PR.
 
-Choose **Squash and merge** or enable auto-merge on the individual PR. GitHub deletes the merged branch in this repository. Switch back to `main` locally and run `git pull --ff-only`.
+Everyone, including administrators, must resolve open review threads and wait for the Linux, macOS and Windows checks to pass. Update the branch if there are conflicts.
+
+Auto-merge is disabled. Check the PR title, which becomes the commit title, then choose **Squash and merge**. GitHub deletes the merged branch in this repository. Switch back to `main` locally and run `git pull --ff-only`.
 
 The [branch rules](https://github.com/yilong-musk/statwisp/rules) block direct pushes, force pushes and deletion of `main`. When renaming a CI job or changing a runner label, update the required check names in the ruleset as part of the change.
