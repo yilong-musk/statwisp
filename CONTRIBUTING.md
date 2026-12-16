@@ -38,4 +38,14 @@ The [X11 status host test](docs/delivery.md#linux-status-host-test) runs separat
 
 ## Submit a change
 
+Start a short-lived branch from the latest `main`. Open a pull request against `main` when you want CI to run. Each new push to the PR cancels its previous in-progress run. You can also start CI manually from the Actions tab.
+
 Keep each pull request focused. Explain the user-visible effect, list the checks you ran and identify any untested platforms. Include a cropped screenshot for visual changes. When changing the configuration format, update the [reference](docs/architecture.md#configuration-and-storage) and check that older settings still load.
+
+## Merge a pull request
+
+The maintainer can merge without a second reviewer. Resolve open review threads and wait for the Linux, macOS and Windows checks to pass. Update the branch if there are conflicts. Use a descriptive PR title because it becomes the squash commit title.
+
+Choose **Squash and merge** or enable auto-merge on the individual PR. GitHub deletes the merged branch in this repository. Switch back to `main` locally and run `git pull --ff-only`.
+
+The [branch rules](https://github.com/yilong-musk/statwisp/rules) block direct pushes, force pushes and deletion of `main`. When renaming a CI job or changing a runner label, update the required check names in the ruleset as part of the change.
