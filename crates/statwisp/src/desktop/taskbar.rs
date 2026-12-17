@@ -1,283 +1,171 @@
 mod shell;
-
-use std::sync::mpsc;
-
-use gpui::{
-    AsyncApp, Bounds, Context, FontWeight, MouseButton, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, point, prelude::*, px, rgb, size,
-};
-use statwisp::{
-    runtime::Reading,
-    settings::{Metric, Settings, Skin},
-    view::{Meter, View},
-};
-use winsafe::HWND;
-
 use super::{
-    Command, Event, Proxy, columns,
-    panel::{Palette, meter_bars, network_rates},
+    Command, Event, Native, Options, Proxy, columns, gdi,
+    panel::{Palette, Rect},
 };
-use shell::Slot;
 pub(super) use shell::Space;
-
-const VALUE_SIZE: f32 = 9.;
-const TITLE: &str = "StatWisp Taskbar";
+use statwisp::{
+    runtime::Runtime,
+    settings::{Metric, Skin},
+    view::View,
+};
+use std::sync::mpsc;
+use winit::{dpi::LogicalSize, event_loop::ActiveEventLoop};
 
 #[derive(Default)]
 pub(super) struct Taskbar {
     observer: Option<mpsc::Sender<bool>>,
     paused: bool,
-    window: Option<Strip>,
-    space: Option<Space>,
+    pub window: Option<Strip>,
+    pub space: Option<Space>,
 }
 
-struct Strip {
-    handle: WindowHandle<Readings>,
-    native: HWND,
-    slot: Slot,
+pub(super) struct Strip {
+    pub native: Native,
+    slot: shell::Slot,
+    view: View,
+    metrics: Vec<Metric>,
+    skin: Skin,
 }
 
 impl Taskbar {
-    pub fn hide(&mut self, cx: &mut AsyncApp) {
-        if let Some(Strip { handle, .. }) = self.window.take() {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-        }
-    }
-
-    pub fn set_space(&mut self, space: Option<Space>) -> bool {
-        if self.space == space && (space.is_none() || self.window.is_some()) {
-            return false;
-        }
-        self.space = space;
-        true
-    }
-
-    pub async fn sync(
-        &mut self,
-        settings: &Settings,
-        proxy: &Proxy,
-        reading: &Reading,
-        cx: &mut AsyncApp,
-    ) {
+    pub fn sync(&mut self, el: &ActiveEventLoop, proxy: &Proxy, runtime: &Runtime) {
+        let settings = runtime.settings();
         if !settings.draft().taskbar.visible {
-            self.observer = None;
-            self.space = None;
-            self.hide(cx);
+            *self = Self::default();
             return;
         }
-        let paused = matches!(reading, Reading::Paused);
-        if self.paused != paused {
-            self.paused = paused;
+        if self.paused != runtime.paused() {
+            self.paused = runtime.paused();
             if let Some(observer) = &self.observer
-                && observer.send(paused).is_err()
+                && observer.send(self.paused).is_err()
             {
                 self.observer = None;
             }
         }
         if self.observer.is_none() {
             self.space = None;
-            match shell::watch(proxy.clone(), paused) {
+            match shell::watch(proxy.clone(), self.paused) {
                 Ok(observer) => self.observer = Some(observer),
-                Err(error) => eprintln!("Cannot monitor taskbar: {error}"),
+                Err(e) => eprintln!("Cannot monitor taskbar: {e}"),
             }
             return;
-        }
-        if self.window.as_ref().is_some_and(|strip| {
-            strip.native.GetWindowThreadProcessId().0 != winsafe::GetCurrentThreadId()
-        }) {
-            self.hide(cx);
         }
         let metrics = &settings.draft().metrics;
         let width = columns(metrics).map(|(_, width)| width).sum();
-        let Some(space) = &self.space else {
-            self.hide(cx);
+        let Some((space, slot)) = self
+            .space
+            .as_ref()
+            .and_then(|s| s.fit(width).map(|slot| (s, slot)))
+        else {
+            self.window = None;
             return;
         };
-        let Some(slot) = space.fit(width) else {
-            self.hide(cx);
-            return;
-        };
+        let view = View::for_taskbar(runtime.reading());
         let skin = settings.overlay().skin;
-        let view = View::for_taskbar(reading);
-        let logical = |value: i32| px(value as f32 * 96. / slot.dpi as f32);
-        let origin = point(logical(slot.x), logical(slot.y));
         if let Some(strip) = &mut self.window {
             if strip.slot != slot
-                && let Err(error) = space.position(&slot, &strip.native)
+                && let Err(e) = space.position(&slot, &strip.native.renderer.hwnd)
             {
-                eprintln!("Cannot position taskbar readings: {error}");
-                self.hide(cx);
+                eprintln!("Cannot position taskbar: {e}");
+                self.window = None;
                 return;
             }
-            let _ = strip.handle.update(cx, |readings, _, cx| {
-                if !readings.view.matches_metrics(&view, metrics)
-                    || readings.skin != skin
-                    || readings.metrics != *metrics
-                    || strip.slot != slot
-                {
-                    readings.origin = origin;
-                    readings.light = slot.light;
-                    readings.skin = skin;
-                    readings.view = view;
-                    readings.metrics.clone_from(metrics);
-                    cx.notify();
-                }
-            });
-            strip.slot = slot;
+            if strip.slot != slot
+                || strip.skin != skin
+                || *metrics != strip.metrics
+                || !view.matches_metrics(&strip.view, metrics)
+            {
+                strip.slot = slot;
+                strip.view = view;
+                strip.skin = skin;
+                strip.metrics.clone_from(metrics);
+                strip.native.window.request_redraw();
+            }
             return;
         }
-        let options = WindowOptions {
-            kind: WindowKind::PopUp,
-            focus: false,
-            titlebar: None,
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                origin,
-                size(logical(slot.width), logical(slot.height)),
-            ))),
-            window_background: WindowBackgroundAppearance::Transparent,
-            is_resizable: false,
-            is_movable: false,
-            is_minimizable: false,
+        let options = Options {
+            strip: true,
             ..Default::default()
         };
-        let proxy = proxy.clone();
-        let light = slot.light;
-        let metrics = metrics.clone();
-        let handle = match cx
-            .open_window(options, move |window, cx| {
-                window.set_window_title(TITLE);
-                window.on_window_should_close(cx, |_, _| false);
-                cx.new(|_| Readings {
-                    origin,
-                    metrics,
+        match Native::open(
+            el,
+            "StatWisp Taskbar",
+            LogicalSize::new(width as u32, 40),
+            None,
+            options,
+        ) {
+            Ok(native) => {
+                if let Err(e) = space.position(&slot, &native.renderer.hwnd) {
+                    eprintln!("Cannot attach taskbar: {e}");
+                    return;
+                }
+                native.window.request_redraw();
+                self.window = Some(Strip {
+                    native,
+                    slot,
                     view,
                     skin,
-                    proxy,
-                    light,
-                })
-            })
-            .await
-        {
-            Ok(handle) => handle,
-            Err(error) => {
-                eprintln!("Taskbar readings unavailable: {error}");
+                    metrics: metrics.clone(),
+                });
+            }
+            Err(e) => eprintln!("Taskbar unavailable: {e}"),
+        }
+    }
+}
+
+impl Strip {
+    pub fn draw(&mut self) {
+        let palette = Palette::for_taskbar(self.skin, self.slot.light);
+        let logical = |v: i32| (v as f64 * 96. / f64::from(self.slot.dpi)).round() as i32;
+        let w = logical(self.slot.width);
+        let h = logical(self.slot.height);
+        self.native.draw(|f| {
+            let full = Rect(0, 0, w, h);
+            f.fill(Rect(0, 0, w + 1, h + 1), gdi::KEY);
+            f.hits.push((full, Command::ToggleOverlay));
+            if let Some(state) = self.view.taskbar_status(w as f32) {
+                f.text(full, &state, 11, palette.text);
                 return;
             }
-        };
-        let Some(native) = super::native_window(TITLE) else {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-            return;
-        };
-        if let Err(error) = space.position(&slot, &native) {
-            eprintln!("Cannot attach taskbar readings: {error}");
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-            return;
-        }
-        self.window = Some(Strip {
-            handle,
-            native,
-            slot,
+            let mut x = 0;
+            for (column, width) in columns(&self.metrics) {
+                let metric = column[0];
+                if metric.is_network() {
+                    let row = h / column.len() as i32;
+                    for (i, &m) in column.iter().enumerate() {
+                        let (arrow, tint) = if m == Metric::Download {
+                            ("↓", palette.accent)
+                        } else {
+                            ("↑", palette.upload)
+                        };
+                        let y = i as i32 * row;
+                        f.text(Rect(x, y, 10, row), arrow, 12, tint);
+                        f.text(
+                            Rect(x + 10, y, width - 10, row),
+                            &self.view.meter(m).to_string(),
+                            10,
+                            palette.text,
+                        );
+                    }
+                } else {
+                    let meter = self.view.meter(metric);
+                    let label = h / 4;
+                    f.text(Rect(x, 0, width, label), metric.label(), 9, palette.muted);
+                    f.bars(
+                        &palette,
+                        Rect(x + 2, label, width - 4, h - 2 * label),
+                        meter.lit,
+                    );
+                    f.text(
+                        Rect(x, h - label, width, label),
+                        &meter.to_string(),
+                        9,
+                        palette.text,
+                    );
+                }
+                x += width;
+            }
         });
     }
-}
-
-struct Readings {
-    metrics: Vec<Metric>,
-    origin: gpui::Point<gpui::Pixels>,
-    view: View,
-    skin: Skin,
-    light: bool,
-    proxy: Proxy,
-}
-
-impl Render for Readings {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let palette = Palette::for_taskbar(self.skin, self.light);
-        let short = window.viewport_size().height < px(40.);
-        let left = self.proxy.clone();
-        let right = self.proxy.clone();
-        let origin = self.origin;
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(px(10.))
-            .line_height(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(palette.text))
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .on_mouse_up(MouseButton::Left, move |_, _, _| {
-                let _ = left.unbounded_send(Event::Command(Command::ToggleOverlay));
-            })
-            .on_mouse_up(MouseButton::Right, move |event, _, cx| {
-                cx.stop_propagation();
-                let position = origin + event.position;
-                let _ = right.unbounded_send(Event::StatusMenu(position));
-            })
-            .overflow_hidden()
-            .map(|panel| {
-                match self
-                    .view
-                    .taskbar_status(window.viewport_size().width.into())
-                {
-                    Some(status) => panel.child(status),
-                    None => panel.children(columns(&self.metrics).map(|(column, width)| {
-                        let metric = column[0];
-                        if metric.is_network() {
-                            network_rates(
-                                &self.view,
-                                column,
-                                &palette,
-                                px(width as f32),
-                                px(VALUE_SIZE),
-                            )
-                            .flex_col()
-                            .when(!short, |rates| rates.gap(px(4.)))
-                            .into_any_element()
-                        } else {
-                            meter(
-                                metric.label(),
-                                self.view.meter(metric),
-                                &palette,
-                                width,
-                                short,
-                            )
-                            .into_any_element()
-                        }
-                    })),
-                }
-            })
-    }
-}
-
-fn meter(
-    label: &'static str,
-    reading: &Meter,
-    palette: &Palette,
-    width: i32,
-    short: bool,
-) -> impl IntoElement {
-    let value = reading.to_string();
-    let bar_width = px(width as f32 - 5.);
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .w(px(width as f32))
-        .child(
-            div()
-                .text_size(px(8.))
-                .line_height(px(10.))
-                .text_color(rgb(palette.muted))
-                .child(label),
-        )
-        .child(meter_bars(reading, palette, bar_width, px(1.), short))
-        .child(
-            div()
-                .text_size(px(if value.len() > 4 { 8. } else { VALUE_SIZE }))
-                .line_height(px(11.))
-                .child(value),
-        )
 }

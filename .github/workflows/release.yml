@@ -33,13 +33,13 @@ jobs:
           persist-credentials: false
       - name: Check the version and packaging scripts
         run: |
-          python3 packaging/release.py version
+          ./packaging/release.sh version
           shellcheck packaging/*.sh
       - name: Check main, CI and release availability
         if: github.event_name == 'workflow_dispatch' && inputs.draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 packaging/release.py preflight
+        run: ./packaging/release.sh preflight
 
   audit:
     needs: prepare
@@ -80,12 +80,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev \
+            build-essential pkg-config libxcb1-dev libxkbcommon-dev \
             libxkbcommon-x11-dev libwayland-dev desktop-file-utils \
-            xvfb xauth dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
+            libcairo2-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev \
+            xvfb xauth dbus-daemon fonts-dejavu-core
           ./packaging/linux.sh
           sudo apt-get install -y ./target/dist/*.deb
-          version=$(python3 packaging/release.py version)
+          version=$(./packaging/release.sh version)
           test "$(/usr/bin/statwisp --version)" = "StatWisp $version"
           STATWISP_TEST_BINARY=/usr/bin/statwisp cargo test --release --locked -p statwisp --test status_host -- --ignored
           sudo apt-get purge -y statwisp
@@ -95,9 +96,7 @@ jobs:
         run: ./packaging/windows.ps1 -TestInstall
       - name: Build and verify the Apple silicon disk image
         if: runner.os == 'macOS'
-        run: |
-          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
-          ./packaging/macos.sh
+        run: ./packaging/macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.platform }}
@@ -124,7 +123,7 @@ jobs:
           path: incoming
       - name: Check the complete package set and generate checksums
         run: |
-          python3 packaging/release.py assemble
+          ./packaging/release.sh assemble
           cd dist
           sha256sum --check --strict SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -158,4 +157,4 @@ jobs:
       - name: Create draft and verify all uploaded digests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 packaging/release.py draft
+        run: ./packaging/release.sh draft

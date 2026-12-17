@@ -42,7 +42,7 @@ fn session_directory() -> io::Result<PathBuf> {
 fn restore(request: &Path, proxy: &Proxy) {
     match fs::remove_file(request) {
         Ok(()) => {
-            let _ = proxy.unbounded_send(Event::Command(Command::Restore));
+            let _ = proxy.send_event(Event::Command(Command::Restore));
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => eprintln!("Cannot consume restore request: {error}"),

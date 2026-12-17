@@ -3,7 +3,7 @@ use std::time::Instant;
 use statwisp_core::{DeviceCounters, Snapshot, rates};
 #[cfg(not(target_os = "macos"))]
 use sysinfo::{DiskRefreshKind, Disks};
-use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, Networks, System};
+use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, System};
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod gpu;
@@ -13,6 +13,8 @@ mod network;
 pub mod runtime;
 pub mod settings;
 pub mod view;
+#[cfg(target_os = "windows")]
+mod windows;
 use settings::{Metric, Settings};
 
 #[cfg(target_os = "linux")]
@@ -58,11 +60,15 @@ struct Baseline {
 
 pub struct Sampler {
     system: Option<System>,
-    networks: Option<Networks>,
+    networks: Option<network::Networks>,
     #[cfg(not(target_os = "macos"))]
     disks: Option<Disks>,
+    #[cfg(target_os = "windows")]
+    volumes: windows::VolumeList,
+    #[cfg(target_os = "windows")]
+    cpu_times: Option<windows::CpuTimes>,
     #[cfg(any(target_os = "windows", target_os = "linux"))]
-    gpu: std::cell::OnceCell<Option<nvml_wrapper::Nvml>>,
+    gpu: std::cell::OnceCell<Option<gpu::Gpu>>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     gpu: macos::AppleGpu,
     previous: Baseline,
@@ -72,7 +78,7 @@ pub struct Sampler {
 impl Sampler {
     pub fn new() -> Result<Self, String> {
         let system = System::new();
-        let networks = Networks::new();
+        let networks = network::Networks::new();
         match (system, networks) {
             (Err(cpu), Err(net)) => Err(format!("System source: {cpu}. Network source: {net}")),
             (system, networks) => Ok(Self {
@@ -80,6 +86,10 @@ impl Sampler {
                 networks: networks.ok(),
                 #[cfg(not(target_os = "macos"))]
                 disks: Disks::new().ok(),
+                #[cfg(target_os = "windows")]
+                volumes: windows::VolumeList::default(),
+                #[cfg(target_os = "windows")]
+                cpu_times: windows::CpuTimes::new(),
                 #[cfg(any(target_os = "windows", target_os = "linux"))]
                 gpu: std::cell::OnceCell::new(),
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -94,15 +104,23 @@ impl Sampler {
         self.sample_for(settings, Sources::for_metrics(&Metric::ALL))
     }
 
+    fn cpu_usage(&mut self) -> Option<f32> {
+        #[cfg(target_os = "windows")]
+        if let Some(times) = &mut self.cpu_times {
+            return times.sample();
+        }
+        let system = self.system.as_mut()?;
+        system.refresh_cpu_usage();
+        let cpu = system.global_cpu_usage();
+        (!system.cpus().is_empty() && cpu.is_finite()).then(|| cpu.clamp(0.0, 100.0))
+    }
+
     fn sample_for(&mut self, settings: &Settings, sources: Sources) -> Snapshot {
-        // Windows can spend several seconds initializing CPU counters on the first refresh.
-        if let Some(system) = &mut self.system {
-            if sources.cpu {
-                system.refresh_cpu_usage();
-            }
-            if sources.memory || (cfg!(target_os = "macos") && sources.gpu) {
-                system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
-            }
+        let cpu = if sources.cpu { self.cpu_usage() } else { None };
+        if let Some(system) = &mut self.system
+            && (sources.memory || (cfg!(target_os = "macos") && sources.gpu))
+        {
+            system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
         }
         self.current.cpu = sources.cpu;
         self.current.network.clear();
@@ -138,15 +156,6 @@ impl Sampler {
             if sources.memory && total > 0 {
                 snapshot.memory_percent = Some(100.0 * system.used_memory() as f32 / total as f32);
             }
-            let cpu = system.global_cpu_usage();
-            if sources.cpu
-                && self.previous.cpu
-                && elapsed.is_some()
-                && !system.cpus().is_empty()
-                && cpu.is_finite()
-            {
-                snapshot.cpu_percent = Some(cpu.clamp(0.0, 100.0));
-            }
         }
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         if sources.gpu
@@ -162,6 +171,9 @@ impl Sampler {
             );
         }
         if let Some(dt) = elapsed {
+            if self.previous.cpu {
+                snapshot.cpu_percent = cpu;
+            }
             snapshot.network = rates(&self.previous.network, &self.current.network, dt);
             snapshot.disk = rates(&self.previous.disk, &self.current.disk, dt);
         }
@@ -178,7 +190,11 @@ impl Sampler {
     #[cfg(not(target_os = "macos"))]
     fn disk_counters(&mut self) {
         if let Some(disks) = &mut self.disks {
-            disks.refresh_specifics(true, DiskRefreshKind::nothing().with_io_usage());
+            let refresh = DiskRefreshKind::nothing().with_io_usage();
+            #[cfg(target_os = "windows")]
+            self.volumes.refresh(disks, refresh);
+            #[cfg(not(target_os = "windows"))]
+            disks.refresh_specifics(true, refresh);
             for volume in disks.iter() {
                 let usage = volume.usage();
                 if usage.total_read_bytes != 0 || usage.total_written_bytes != 0 {

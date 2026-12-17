@@ -28,11 +28,11 @@ pub(super) async fn watch(target: Proxy) -> zbus::Result<zbus::Task<()>> {
     Ok(bus.executor().spawn(
         async move {
             while let Some(available) = changes.next().await {
-                if target.unbounded_send(Event::StatusHost(available)).is_err() {
+                if target.send_event(Event::StatusHost(available)).is_err() {
                     return;
                 }
             }
-            let _ = target.unbounded_send(Event::StatusHost(false));
+            let _ = target.send_event(Event::StatusHost(false));
         },
         "StatWisp status host",
     ))

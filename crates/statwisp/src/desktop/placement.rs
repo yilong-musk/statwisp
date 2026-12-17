@@ -1,8 +1,12 @@
 use std::{fs, io, path::PathBuf};
 
-use gpui::{App, Bounds, DisplayId, Pixels, Size, Window, point, px};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
+use winit::{
+    dpi::{LogicalSize, PhysicalPosition},
+    event_loop::ActiveEventLoop,
+    window::Window,
+};
 
 #[derive(Deserialize, Serialize, PartialEq)]
 struct Position {
@@ -16,11 +20,6 @@ pub(super) struct Placement {
     saved: Option<Position>,
 }
 
-pub(super) struct WindowPlacement {
-    pub display_id: Option<DisplayId>,
-    pub bounds: Bounds<Pixels>,
-}
-
 impl Placement {
     pub fn load() -> Self {
         let path = dirs::state_dir()
@@ -32,53 +31,47 @@ impl Placement {
             .and_then(|data| serde_json::from_slice(&data).ok());
         Self { path, saved }
     }
-
-    pub fn resolve(&self, size: Size<Pixels>, cx: &App) -> WindowPlacement {
-        let centered = || WindowPlacement {
-            display_id: cx.primary_display().map(|display| display.id()),
-            bounds: Bounds::centered(None, size, cx),
-        };
-        let Some(saved) = &self.saved else {
-            return centered();
-        };
-        if cx.compositor_name() == "Wayland" || !saved.x.is_finite() || !saved.y.is_finite() {
-            return centered();
-        }
-        let display = cx
-            .displays()
-            .into_iter()
-            .find(|display| {
-                saved.display.is_some()
-                    && display.uuid().ok().map(|id| id.to_string()) == saved.display
+    pub fn resolve(
+        &self,
+        size: LogicalSize<u32>,
+        event_loop: &ActiveEventLoop,
+    ) -> Option<PhysicalPosition<i32>> {
+        let display = event_loop
+            .available_monitors()
+            .find(|m| {
+                self.saved
+                    .as_ref()
+                    .is_some_and(|p| p.display.is_some() && p.display == m.name())
             })
-            .or_else(|| cx.primary_display());
-        let Some(display) = display else {
-            return centered();
+            .or_else(|| event_loop.primary_monitor())?;
+        let origin = display.position();
+        let scale = display.scale_factor();
+        let area = display.size();
+        let size = size.to_physical::<u32>(scale);
+        let offset = |available: u32, needed: u32, value: Option<f32>| {
+            let limit = available.saturating_sub(needed) as i32;
+            value.filter(|x| x.is_finite()).map_or(limit / 2, |x| {
+                ((f64::from(x) * scale).round() as i32).clamp(0, limit)
+            })
         };
-        let area = display.visible_bounds();
-        let offset = point(
-            px(saved.x).clamp(px(0.), (area.size.width - size.width).max(px(0.))),
-            px(saved.y).clamp(px(0.), (area.size.height - size.height).max(px(0.))),
-        );
-        WindowPlacement {
-            display_id: Some(display.id()),
-            bounds: Bounds::new(area.origin + offset, size),
-        }
+        Some(PhysicalPosition::new(
+            origin.x + offset(area.width, size.width, self.saved.as_ref().map(|p| p.x)),
+            origin.y + offset(area.height, size.height, self.saved.as_ref().map(|p| p.y)),
+        ))
     }
 
-    pub fn remember(&mut self, window: &Window, cx: &App) {
-        if cx.compositor_name() == "Wayland" {
-            return;
-        }
-        let Some(display) = window.display(cx) else {
+    pub fn remember(&mut self, window: &Window) {
+        let (Some(display), Ok(origin)) = (window.current_monitor(), window.outer_position())
+        else {
             return;
         };
-        let offset = window.window_bounds().get_bounds().origin - display.visible_bounds().origin;
+        let scale = display.scale_factor() as f32;
         let position = Position {
-            display: display.uuid().ok().map(|id| id.to_string()),
-            x: offset.x.into(),
-            y: offset.y.into(),
+            display: display.name(),
+            x: (origin.x - display.position().x) as f32 / scale,
+            y: (origin.y - display.position().y) as f32 / scale,
         };
+
         if self.saved.as_ref() != Some(&position) {
             self.saved = Some(position);
             if let Err(error) = self.write() {

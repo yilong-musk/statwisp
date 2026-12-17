@@ -142,7 +142,6 @@ fn status_host_recovery() -> Result<()> {
             ])
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
-            .env_remove("GPUI_HEADLESS")
             .env("XDG_STATE_HOME", private.path())
             .env("XDG_RUNTIME_DIR", private.path())
             .env("STATWISP_PRIVATE_SESSION", "1")

@@ -7,35 +7,39 @@ The probe and desktop prototype share one measurement path. The desktop choices 
 | Concern | Selection | Status |
 | --- | --- | --- |
 | Application language | Rust 2024, toolchain 1.100.1, Cargo workspace, resolver 3 | In use |
-| Measurements | `sysinfo 0.40.4` with `system`, `network` and `disk`, plus `nvml-wrapper 0.13` on Windows and Linux and `iokit 0.7` on macOS | In use |
+| Measurements | `sysinfo 0.40.4`, Windows network counters via `sysinfo 0.32.1` and graphics via `nvapi 0.1.4`, `nvml-wrapper 0.13` on Windows and Linux, and `iokit 0.7` on macOS | In use |
 | Configuration | `serde` derive and `toml` for validation, `toml_edit` for edits and `tempfile` for replacement | In use |
 | Scheduling | One standard-library worker, interruptible command channel, latest-value slot | In use |
-| Desktop lifecycle | `gpui_platform` application with explicit quit and a `futures` channel | In use |
+| Desktop lifecycle | `winit` event loop with typed user events and explicit quit | In use |
 | Tray and native menus | `tray-icon` with its menu API, Linux KSNI backend | In use |
-| Windows taskbar | GPUI tool window, `winsafe` for geometry and positioning, `uiautomation` for button bounds | In use |
+| Windows taskbar | Win32 child window, `winsafe` for geometry and positioning, `uiautomation` for button bounds | In use |
 | Session recovery | Standard file lock and native filesystem events through `notify` | In use |
 | Window placement | Disposable JSON state through `serde_json` | Where supported |
-| Overlay and settings editor | Native `gpui` elements, canvas and window APIs | In use |
+| Overlay and settings editor | Shared Rust layout with GDI, AppKit and Cairo renderers | In use |
 
-All application logic, UI definitions and target-specific adapters are written in Rust. Native window systems, graphics drivers and system libraries are normal dependencies. This design does not require a bundled browser, JavaScript runtime or second application language. The workspace forbids unsafe blocks in first-party crates. Review any future need for a narrow native adapter before changing that lint.
+All application logic, UI definitions and target-specific adapters are written in Rust. Window servers and system libraries provide the platform integration. This design does not require a bundled browser, JavaScript runtime or second application language. The workspace forbids unsafe blocks in first-party crates. Review any future need for a narrow native adapter before changing that lint.
 
 ## 1. Use an independent measurement layer
 
-Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html) and [Networks](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.Networks.html) per sampler. Read [cumulative network counters](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.NetworkData.html) to handle timing drift and resets explicitly. On Windows and Linux, keep a long-lived `Disks` instance and refresh only the volume I/O counters. Apply the same delta calculation to all disk counters.
+Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html) per sampler. Read cumulative network counters to handle timing drift and resets explicitly. On Windows and Linux, keep a long-lived `Disks` instance and refresh only the volume I/O counters. Apply the same delta calculation to all disk counters.
+
+The [Windows network sampler](../crates/statwisp/src/network.rs) pins the network feature of `sysinfo 0.32.1` as `interface-counters`. Its separate refresh method reads known interfaces with `GetIfEntry2`. Version 0.40.4 also enumerates adapter addresses on each refresh. Remove the extra dependency when the main provider supports counter-only refreshes.
 
 The [macOS adapter](../crates/statwisp/src/macos.rs) reads storage driver statistics from IOKit on each sample to handle device changes. On Apple silicon it caches the accelerator service and reads utilization and shared memory from its performance statistics. If the service stops returning statistics, the next sample looks it up again.
 
-The [GPU adapter](../crates/statwisp/src/gpu.rs) loads the NVIDIA driver library once per sampler on Windows and Linux. It reads utilization and memory in the worker without spawning a helper process. A missing driver leaves GPU and VRAM unavailable.
+The [GPU adapter](../crates/statwisp/src/gpu.rs) reads NVIDIA utilization and memory on the worker. Windows tries the system NVAPI library first. It uses NVAPI only when it finds one physical GPU and can read both counters at startup. Used VRAM is the difference between the dedicated memory available to applications and the amount currently free. The meter uses total physical VRAM as its scale.
+
+On Windows with multiple NVIDIA GPUs or incomplete NVAPI support, the sampler falls back to NVML device 0. Linux always uses NVML device 0. A missing driver leaves GPU and VRAM unavailable.
 
 Maintaining three separate OS collectors would duplicate units, error handling and reset logic. Importing a terminal application's state would couple sensor lifetime to a particular UI. When a platform needs a more accurate provider, compare simultaneous measurements and document the discrepancy before adding it.
 
 The [source adapter](../crates/statwisp/src/lib.rs) and [pure calculations](../crates/statwisp-core/src/lib.rs) can be exercised without a display server. The workspace locks a tested version. Dependency upgrades must repeat the native sample checks, especially after changes to memory semantics or interface naming.
 
-## 2. Use GPUI for the application lifecycle
+## 2. Wait for native events
 
-The [desktop](../crates/statwisp/src/desktop/mod.rs) starts [GPUI](https://docs.rs/gpui/latest/gpui/) through its official [platform crate](https://docs.rs/gpui_platform/latest/gpui_platform/). Both crates use the 0.3 release line. Upgrade them together and repeat the native checks because the API is still evolving.
+The [desktop](../crates/statwisp/src/desktop/mod.rs) implements `winit::application::ApplicationHandler`. Its main thread owns the windows, menus and input state. An event proxy delivers sampling notifications, tray commands and host changes to that thread.
 
-GPUI owns the main thread and window lifecycle. Explicit quit keeps the foreground task alive when the user hides the last window. A `futures` channel forwards menu commands, host changes and worker wakeups. The task waits for the next event or a GPUI timer for the active sample’s expiry. This keeps the tray responsive while paused without a polling loop.
+The event loop waits until the active reading expires or a native event arrives. Pausing cancels the expiry deadline. Closing the final window keeps the tray responsive, and quitting releases the tray and stops the worker.
 
 ## 3. Share a tray abstraction and retain native behavior
 
@@ -47,17 +51,17 @@ Pass the current readings, icon level, tooltip and menu labels to each adapter. 
 
 On Linux the [host observer](../crates/statwisp/src/desktop/host.rs) uses `zbus` to receive watcher ownership changes and host signals. The tray backend checks for a registered host when constructing the item. Losing the host releases the item and restores an interactive panel. A later registration reuses the same sampler.
 
-On Windows the [taskbar observer](../crates/statwisp/src/desktop/taskbar/shell.rs) reads the primary taskbar and notification area rectangles and requests button bounds in a single UI Automation query on a separate COM thread. While enabled it checks once per second, including during sampling pauses. The GPUI foreground task attaches the strip as a child of the primary taskbar so the readings stay visible when Explorer raises the taskbar. It skips unchanged layouts and retries failed attachments on the next check. Positioning uses taskbar client coordinates while the context menu uses screen coordinates. Unknown geometry leaves the tray menu available.
+On Windows the [taskbar observer](../crates/statwisp/src/desktop/taskbar/shell.rs) reads the primary taskbar and notification area rectangles and requests button bounds in a single UI Automation query on a separate COM thread. Geometry checks run every second or every three seconds while paused. Structure notifications and a periodic rescan refresh button bounds. The event loop attaches the strip as a child of the primary taskbar so the readings stay visible when Explorer raises the taskbar. It skips unchanged layouts and retries failed attachments on the next check. Positioning uses taskbar client coordinates while the context menu uses screen coordinates. Unknown geometry leaves the tray menu available.
 
-## 4. Build the panel from native GPUI elements
+## 4. Draw only when the display changes
 
-The [panel](../crates/statwisp/src/desktop/panel.rs) uses `div` and flex layout for controls, labels and meters. GPUI canvas paths draw the pulse mark and direction arrows. The overlay places leading network rates in the header for selections of four or more metrics. The remaining metrics use equal columns with a label, ten stacked segments and a numeric reading with its unit. The taskbar computes its width from the same ordered list and fits it into the most recent free space reported by the shell observer. The shared view computes the number of lit segments and formats values for the panel and tray. The [skin palette](../crates/statwisp/src/desktop/panel/palette.rs) defines colors for the monitor, context menu and settings. Settings preview the draft skin while the monitor uses the saved selection. The root requests a transparent background and applies the configured alpha to the panel fill. Text and indicators retain their own colors. GPUI handles composition, GPU resources and input for all pages. The application uses no additional widget framework.
+The [panel](../crates/statwisp/src/desktop/panel.rs) uses the shared metric order, formatted readings and [palette](../crates/statwisp/src/desktop/panel/palette.rs). Its layout produces a short list of rectangles and labels whenever a redraw is requested. Monitor and taskbar updates compare the selected readings and status to their previous values. Sampling leaves open editors alone.
 
-On Linux the default `x11` feature enables GPUI's X11 backend and a [small adapter](../crates/statwisp/src/desktop/x11.rs) that uses `raw-window-handle` and `x11rb` to correct initial placement, request pinning and configure the X Shape input region. Wayland support stays enabled when building with `--no-default-features`. The compositor controls stacking there.
+The [Windows renderer](../crates/statwisp/src/desktop/gdi.rs) draws with GDI and copies the finished bitmap to the window. The [macOS renderer](../crates/statwisp/src/desktop/macos.rs) draws an AppKit image using native text metrics. The [Linux renderer](../crates/statwisp/src/desktop/linux.rs) uses Cairo and presents a software buffer through X11 or Wayland. The desktop creates no GPU rendering device or continuous frame timer.
 
-A visible panel requests a window from GPUI. When creation returns an error, a working tray offers a retry. If no control surface remains, startup fails with a diagnostic. Hiding the panel releases its window. GPUI may retain platform and graphics resources for the lifetime of the application.
+The default `x11` feature enables X Shape input control and [window opacity](../crates/statwisp/src/desktop/x11.rs). Wayland stays enabled with `--no-default-features`. Its compositor controls placement and stacking.
 
-The two GPUI crates reduce the number of rendering APIs maintained by StatWisp. The Linux platform crate still pulls in a graphics backend and its transitive dependencies. Review `cargo tree --locked -p statwisp` and [measure](delivery.md#resource-measurement) resident memory, startup and idle work separately.
+If creating the monitor fails, a working tray offers a retry. If no control surface remains, startup fails with a diagnostic.
 
 ## 5. Treat settings as a versioned input
 
@@ -67,4 +71,4 @@ Resolve the per-user configuration root with `dirs`. Use [Serde](https://serde.r
 
 - Verify menu updates during sleep, lock, session changes and panel restarts. Measure whether dynamic icons impose avoidable shell work.
 - Verify focus, scaling, accessibility and transparency on native desktops before adding custom window effects.
-- Compare the cost of the default renderer against a software-only rendering experiment if the measured budget is exceeded. Keep sensor and menu code unchanged during that comparison.
+- [Measure](delivery.md#resource-measurement) the tray, monitor and taskbar separately to isolate sampling, shell integration and drawing costs.
