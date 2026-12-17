@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=StatWisp
+Comment=Monitor system resources in a floating overlay
+Exec=statwisp
+Icon=statwisp
+Terminal=false
+Categories=System;Monitor;
