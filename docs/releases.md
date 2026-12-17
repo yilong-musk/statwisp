@@ -10,6 +10,8 @@ The [Release workflow](../.github/workflows/release.yml) builds five native pack
 | macOS Apple silicon | DMG | Check the architecture, verify the disk image, mount it read-only, verify the app signature and run the bundled executable with `--help` |
 | Ubuntu 24.04 x86-64 | DEB and tar.gz | Validate the desktop entry, extract both packages, install and purge the DEB, and run the packaged binaries with `--help` |
 
+Each rehearsal and draft checks the locked dependency graph against RustSec with cargo-deny. Vulnerabilities, unsound dependencies and yanked versions block the run. Review the audit job for unmaintained dependencies, which produce warnings.
+
 The Windows files are unsigned. The Mac app has an ad hoc signature and has not been notarized. The OS may block these downloads. GitHub attestations identify the build source and do not provide platform signing. Include these limitations in the release notes.
 
 On Ubuntu, install the DEB with `sudo apt install ./StatWisp-<version>-linux-x86_64.deb` after substituting the version. The archive runs from its extracted `usr/bin/statwisp` and needs the same system libraries as the DEB, including a compatible graphics driver. Use the ZIP on Windows by extracting it and launching `statwisp.exe`.
