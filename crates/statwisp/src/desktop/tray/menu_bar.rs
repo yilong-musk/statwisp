@@ -1,10 +1,10 @@
 use std::{io, sync::Arc};
 
 use block2::RcBlock;
-use objc2::{MainThreadMarker, rc::Retained, runtime::Bool};
+use objc2::{MainThreadMarker, runtime::Bool};
 use objc2_app_kit::{
-    NSAppearance, NSAttributedStringNSStringDrawing, NSBezierPath, NSColor, NSFont, NSImage,
-    NSMenu, NSTextFieldCell, NSWindowOcclusionState,
+    NSAppearance, NSAttributedStringNSStringDrawing, NSBezierPath, NSFont, NSImage, NSMenu,
+    NSTextFieldCell, NSWindowOcclusionState,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use statwisp::{
@@ -14,7 +14,7 @@ use statwisp::{
 };
 use tray_icon::TrayIcon;
 
-use super::super::{columns, panel::Palette};
+use super::super::{columns, macos::color, panel::Palette};
 
 #[derive(Default)]
 pub(super) struct MenuBar {
@@ -237,10 +237,4 @@ impl Strip {
             x += width;
         }
     }
-}
-
-fn color(rgb: u32) -> Retained<NSColor> {
-    let [_, r, g, b] = rgb.to_be_bytes();
-    let channel = |c| f64::from(c) / 255.;
-    NSColor::colorWithSRGBRed_green_blue_alpha(channel(r), channel(g), channel(b), 1.)
 }

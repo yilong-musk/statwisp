@@ -1,22 +1,42 @@
 use nvml_wrapper::Nvml;
 use statwisp_core::{Snapshot, VideoMemory};
 
+#[cfg(target_os = "linux")]
+pub(super) type Gpu = Nvml;
+
 #[cfg(target_os = "windows")]
-pub fn init() -> Option<Nvml> {
-    let root = std::env::var_os("SystemRoot")?;
-    let library = std::path::PathBuf::from(root)
-        .join("System32")
-        .join("nvml.dll");
-    Nvml::builder().lib_path(library.as_os_str()).init().ok()
+pub(super) enum Gpu {
+    Nvml(Box<Nvml>),
+    Nvapi(windows::Adapter),
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn init() -> Option<Gpu> {
+    let system = winsafe::GetSystemDirectory().ok()?;
+    if let Some(adapter) = windows::Adapter::open(&system) {
+        return Some(Gpu::Nvapi(adapter));
+    }
+    let library = std::path::PathBuf::from(system).join("nvml.dll");
+    let nvml = Nvml::builder().lib_path(library.as_os_str()).init().ok()?;
+    Some(Gpu::Nvml(Box::new(nvml)))
 }
 
 #[cfg(target_os = "linux")]
-pub fn init() -> Option<Nvml> {
+pub(super) fn init() -> Option<Gpu> {
     Nvml::init().ok()
 }
 
-pub fn sample(nvml: &Nvml, snapshot: &mut Snapshot) {
-    let Ok(device) = nvml.device_by_index(0) else {
+pub(super) fn sample(gpu: &Gpu, snapshot: &mut Snapshot) {
+    #[cfg(target_os = "windows")]
+    let gpu = match gpu {
+        Gpu::Nvml(nvml) => nvml,
+        Gpu::Nvapi(adapter) => {
+            snapshot.gpu_percent = adapter.usage();
+            snapshot.vram = adapter.memory();
+            return;
+        }
+    };
+    let Ok(device) = gpu.device_by_index(0) else {
         return;
     };
     if let Ok(usage) = device.utilization_rates() {
@@ -30,5 +50,66 @@ pub fn sample(nvml: &Nvml, snapshot: &mut Snapshot) {
             used: memory.used,
             total: memory.total,
         });
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use nvapi::{PhysicalGpu, UtilizationDomain};
+    use statwisp_core::VideoMemory;
+
+    struct Session;
+
+    impl Drop for Session {
+        fn drop(&mut self) {
+            let _ = nvapi::unload();
+        }
+    }
+
+    pub(crate) struct Adapter {
+        device: PhysicalGpu,
+        _session: Session,
+    }
+
+    impl Adapter {
+        pub(super) fn open(system: &str) -> Option<Self> {
+            let dll = if cfg!(target_pointer_width = "64") {
+                "nvapi64.dll"
+            } else {
+                "nvapi.dll"
+            };
+            // Preload the system copy before the bindings look it up by name.
+            let _library = winsafe::HINSTANCE::LoadLibrary(&format!(r"{system}\{dll}")).ok()?;
+            nvapi::initialize().ok()?;
+            let session = Session;
+            // Keep NVML's device ordering on multi-GPU systems.
+            let [device] = PhysicalGpu::enumerate().ok()?.try_into().ok()?;
+            let adapter = Self {
+                device,
+                _session: session,
+            };
+            adapter.usage()?;
+            adapter.memory()?;
+            Some(adapter)
+        }
+
+        pub(super) fn usage(&self) -> Option<f32> {
+            let domains = self.device.dynamic_pstates_info().ok()?;
+            Some(domains.get(&UtilizationDomain::Graphics)?.0 as f32)
+        }
+
+        pub(super) fn memory(&self) -> Option<VideoMemory> {
+            let m = self.device.memory_info().ok()?;
+            // Exclude memory reserved by the driver from the usage count.
+            let used = m
+                .dedicated_available
+                .0
+                .checked_sub(m.dedicated_available_current.0)?;
+            let total = m.dedicated.0;
+            (total > 0 && used <= total).then_some(VideoMemory {
+                used: u64::from(used) << 10,
+                total: u64::from(total) << 10,
+            })
+        }
     }
 }

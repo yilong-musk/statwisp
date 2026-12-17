@@ -12,14 +12,7 @@ pub(in crate::desktop) struct Palette {
     pub idle: u32,
     pub control: u32,
     pub hover: u32,
-    pub pressed: u32,
     pub selection: u32,
-    pub selection_hover: u32,
-    pub accent_hover: u32,
-    pub accent_pressed: u32,
-    pub menu: u32,
-    pub menu_border: u32,
-    pub menu_hover: u32,
     pub danger: u32,
 }
 
@@ -79,14 +72,7 @@ const CLASSIC: Palette = Palette {
     idle: 0x293a4c,
     control: 0x253549,
     hover: 0x384f68,
-    pressed: 0x445f7a,
     selection: 0x154338,
-    selection_hover: 0x205947,
-    accent_hover: 0x97f5d6,
-    accent_pressed: 0x4accaa,
-    menu: 0x19283a,
-    menu_border: 0x486077,
-    menu_hover: 0x354d66,
     danger: 0xffacac,
 };
 
@@ -101,13 +87,6 @@ const GRAPHITE: Palette = Palette {
     idle: 0x303439,
     control: 0x2b2f33,
     hover: 0x383d42,
-    pressed: 0x464b51,
     selection: 0x424b52,
-    selection_hover: 0x4b555c,
-    accent_hover: 0xcbd2d7,
-    accent_pressed: 0x98a4ad,
-    menu: 0x222529,
-    menu_border: 0x474d53,
-    menu_hover: 0x3d4349,
     danger: 0xd9acac,
 };

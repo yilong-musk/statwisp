@@ -10,7 +10,11 @@ The default starts with the native status item and a 300 × 116 overlay with all
 
 The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default and offers an icon-only mode. Use text for the exact reading and preserve a visible unavailable state even without color.
 
-On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows the selected metrics independently of overlay visibility. The strip shares the overlay’s arrow paths, meter order and segment colors. It adapts contrast to the Windows system theme and combines adjacent segments in pairs on short taskbars. It uses the same commands as the tray. The taskbar has its own window handle and never writes overlay placement.
+On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows the selected metrics independently of overlay visibility. The strip shares the overlay’s direction arrows, meter order and segment colors. It adapts contrast to the Windows system theme and combines adjacent segments in pairs on short taskbars. It uses the same commands as the tray. The taskbar has its own window handle and never writes overlay placement.
+
+The [Windows taskbar observer](../crates/statwisp/src/desktop/taskbar/shell.rs) checks shell geometry and full-screen coverage every second, or every three seconds while paused. It coalesces UI Automation structure changes and scans button bounds when the layout changes. A ten-second rescan catches missed notifications. If the subscription fails, the observer scans on each check.
+
+Each Windows renderer retains one GDI bitmap, the previous drawing commands, fonts and brushes. With a stable layout it repaints only changed rectangles, including any overlapping layers. A size, scale or layout change triggers a full repaint. Every paint request still copies the complete bitmap to the window so exposed areas are restored. The taskbar window enables color-key transparency after joining the shell. Hiding the last window drops its drawing resources immediately. The status icon and sampler can run alone.
 
 ## Ownership and dependency direction
 
@@ -18,12 +22,12 @@ On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows t
 flowchart LR
     OS[Local OS counters] --> Sampler[Sampler worker]
     Sampler -->|Snapshot| Slot[Latest value]
-    Slot -->|SampleReady| Loop[GPUI foreground task]
+    Slot -->|SampleReady| Loop[Native event loop]
     Native[Native actions] -->|Command| Loop
     Loop -->|Status view| Tray[Tray or menu bar]
     Shell[Windows taskbar observer] -->|Available space| Loop
     Loop -->|Status view| Taskbar[Windows taskbar readings]
-    Loop -->|Update and notify| Overlay[GPUI panel entity]
+    Loop -->|Request redraw| Overlay[Native window]
     Loop -->|Pause, resume, configure, stop| Sampler
     Config[Validated settings] --> Loop
     Storage[Per-user files] -->|Startup or reload| Config
@@ -35,12 +39,12 @@ flowchart LR
 | `statwisp::Sampler` | Owns persistent system sources and the previous counters. Returns a value without retaining a UI reference. | Used by the worker and the synchronous probe |
 | `statwisp::settings` | Parses and validates a complete versioned TOML file. | Validated drafts, atomic saves and explicit reload |
 | `statwisp::runtime` | Owns the sampler worker, control channel, latest sample and stale deadline. | Implemented |
-| `statwisp::desktop` | Runs the GPUI application, receives events and owns the status item and optional window handles. | Desktop prototype |
+| `statwisp::desktop` | Runs the native event loop, receives events and owns the status item and optional window handles. | Desktop prototype |
 | `statwisp::view` | Maps one snapshot to status text, icon level, units and overlay values. | Implemented |
 
 The application depends on the core. Keep platform libraries and configuration syntax in the application. A new sensor supplies values through the sampler. A new view consumes snapshots without opening a sensor. Extract a third crate only when there is another consumer or a dependency that must be isolated.
 
-The [panel](../crates/statwisp/src/desktop/panel.rs) implements GPUI’s `Render` trait. A single root entity renders the monitor, settings or quit confirmation. The [metrics editor](../crates/statwisp/src/desktop/panel/metrics.rs) opens in a separate window. Its edits update the active configuration and the metrics in any pending settings draft, leaving unrelated fields untouched. All three pages share the title bar and command path. The desktop updates the existing entity on sample delivery, without bringing the window to the foreground. GPUI controls input dispatch, layout, scaling and presentation.
+The [panel](../crates/statwisp/src/desktop/panel.rs) lays out controls and meters in logical pixels. The [window adapter](../crates/statwisp/src/desktop/window.rs) routes input through the same rectangles used to draw controls. Each platform draws the resulting text and rectangles with its own renderer. The [metrics editor](../crates/statwisp/src/desktop/panel/metrics.rs) opens separately. Edits update the active configuration and the metric list in any pending settings draft, leaving unrelated fields untouched.
 
 ## Measurement contract
 
@@ -48,14 +52,18 @@ A snapshot carries a monotonic `Instant`, optional CPU, RAM and GPU percentages,
 
 | Input | Rule | Missing or discontinuous data |
 | --- | --- | --- |
-| CPU | Refresh aggregate CPU usage on the same system object. Display 0–100%. | Suppress the first result, non-finite values and samples outside the timing window. |
+| CPU | On Windows with fewer than 64 available logical processors, compute busy time from changes in idle, kernel and user times. Other configurations use the aggregate from `sysinfo`. Display 0–100%. | Suppress the first result, invalid deltas, non-finite values and samples outside the timing window. |
 | RAM | Compute 100 × used bytes / total bytes. | A zero denominator or missing system source yields `None`. |
-| GPU | Read utilization and used/total VRAM on NVML device 0. On Apple silicon, use the IOAccelerator utilization and in-use system memory counters. Physical RAM sets the scale for the Shared meter. | Each reading can be missing independently. Omit VRAM if the total is zero or used exceeds total. |
+| GPU | Windows uses NVAPI for a single supported NVIDIA GPU. Other Windows configurations and Linux read utilization and used/total VRAM on NVML device 0. On Apple silicon, use the IOAccelerator utilization and in-use system memory counters. Physical RAM sets the scale for the Shared meter. | Each reading can be missing independently. Omit VRAM if the total is zero or used exceeds total. |
 | Disk | Divide cumulative byte deltas by actual elapsed seconds. On macOS, use IOBlockStorageDriver registry IDs, excluding virtual interfaces. Each device counts once across all APFS volumes, even when unmounted. Linux counts mounted devices once by device ID, falling back to the mount source when the ID is unavailable. Windows uses mounted volumes. | Keep idle devices on macOS. Skip volumes with two zero counters elsewhere. A device set change or counter reset invalidates one interval. |
 | Network | For each selected interface, subtract previous cumulative counts, sum deltas, divide by actual elapsed seconds. | Empty, renamed, added, removed or reset counters invalidate one interval. Preserve a genuine zero. |
-| Timing | Take a fresh baseline after reconfiguration, wake or resume. | Ignore CPU, disk and network deltas below the library minimum or above three configured periods. RAM, GPU and VRAM can still update. |
+| Timing | Take a fresh baseline after reconfiguration or resume. | Ignore CPU, disk and network deltas below the library minimum or above three configured periods. RAM, GPU and VRAM can still update. |
 
-On Linux the sampler reads receive and transmit byte counters together from `/proc/net/dev`. If reading or parsing fails, it discards partial results and falls back to `sysinfo` for the entire sample. Windows and macOS use `sysinfo` directly. With no interface filter the probe sums all interfaces exposed by the provider. This measures aggregate interface traffic. VPNs, bridges and loopback can count the same payload more than once. For a physical-link reading select the exact interface name. A filter matches the available names in its list and returns no network reading if none match.
+The [Windows sampler](../crates/statwisp/src/windows.rs) refreshes I/O counters on known volumes each interval. It enumerates volumes again when the drive-letter mask changes or becomes unavailable, and on the first sample after ten seconds to catch folder mounts.
+
+On Windows the [network sampler](../crates/statwisp/src/network.rs) discovers adapters on the first network sample and on the first sample at least ten seconds after each discovery. In between, it updates counters by interface ID. Rebuilding the list also picks up a replacement adapter with the same name. A disconnected adapter can appear idle until the next scan.
+
+On Linux the sampler reads receive and transmit byte counters together from `/proc/net/dev`. If reading or parsing fails, it discards partial results and falls back to `sysinfo` for the entire sample. macOS uses `sysinfo` directly. With no interface filter the probe sums all interfaces exposed by the provider. This measures aggregate interface traffic. VPNs, bridges and loopback can count the same payload more than once. For a physical-link reading select the exact interface name. A filter matches the available names in its list and returns no network reading if none match.
 
 Example: 15,000 additional received bytes over 1.5 seconds gives 10,000 B/s even when the requested period is one second. If an adapter vanishes at the next tick, both rate fields show `--` for one interval.
 
@@ -63,13 +71,13 @@ The [desktop binary](../crates/statwisp/src/desktop/mod.rs) owns the native adap
 
 ## Runtime protocol for the desktop
 
-1. Run `gpui_platform::application()` on the main thread with `QuitMode::Explicit`. Install menu callbacks before registering the status item. Open the panel when requested, when startup settings fail validation or when the status item is unavailable.
-2. Create the sampler on its worker. Collect all metrics for a registered tray or the command-line probe. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Resume, changes to sampling and system wake events reset the active baseline.
+1. Run the `winit` event loop on the main thread. Install menu callbacks before registering the status item. Open the panel when requested, when startup settings fail validation or when the status item is unavailable.
+2. Create the sampler on its worker. Collect all metrics for a registered tray or the command-line probe. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Application resume and changes to sampling reset the active baseline.
 3. Replace the latest update under a short-lived mutex. Send `SampleReady` only when the slot was empty. Post after unlocking. Stop the worker if delivery fails.
-4. A GPUI foreground task awaits a typed event or the stale deadline. The receiver takes the newest sample under the same lock. It formats a shared `View` after unlocking. Menu and window commands use the event channel directly and never overwrite one another.
+4. The main thread awaits a typed event or the stale deadline. The receiver takes the newest sample under the same lock. It formats a shared `View` after unlocking. Menu and window commands use the event channel directly and never overwrite one another.
 5. Mark readings stale after three periods even when the worker stops. Pausing removes the deadline. A missing provider leaves the other metrics live.
-6. Compare each tray row with the previous formatted readings before updating native menu items. During sampling, replace only the displayed readings when they change. A status transition also refreshes the error and menu state. Settings and window commands still refresh the panel immediately. Hide removes the window while the foreground task continues to handle tray commands. The application schedules no frame loop of its own.
-7. Quit closes event delivery, wakes the worker, releases the native tray and panel on the main thread and joins the worker. The GPUI application then exits.
+6. Compare each tray row with the previous formatted readings before updating native menu items. During sampling, replace only the displayed readings when they change. A status transition also refreshes the error and menu state. Settings and window commands still refresh the panel immediately. Hide removes the window while the event loop continues to handle tray commands. The application schedules no frame loop of its own.
+7. Quit closes event delivery, wakes the worker, releases the native tray and panel on the main thread and joins the worker.
 
 Window visibility, click-through and sampling are independent. Hiding a view does not pause the tray. Losing the final control path must force the visible overlay back into interactive mode. See [recovery cases](platforms.md#recovery-cases).
 
@@ -88,7 +96,7 @@ The [example](../config/statwisp.example.toml) sets the built-in defaults for bo
 | `overlay.click_through` | false | Pass monitor clicks to the window underneath on macOS or X11 with a working status item. |
 | `macos.all_spaces` | false | Request all desktop Spaces for the monitor only. |
 | `macos.compact_menu_bar` | false | Replace live columns with a CPU icon and retain the tooltip and readings menu. |
-| `overlay.opacity_percent` | 80 | Integer from 20 through 100. Applies to the panel background. Keep text legible. |
+| `overlay.opacity_percent` | 80 | Integer from 20 through 100. Applies to the monitor window where supported. |
 | `overlay.skin` | `"classic"` | Use `"classic"` or `"graphite"`. Older files open in Classic until a skin is saved. |
 | `overlay.size` | `"medium"` | Select `"small"` (248 × 100), `"medium"` (300 × 116) or `"large"` (352 × 136) in logical pixels with the default metrics. Width adapts to the selection. Settings and confirmation windows have independent sizes. |
 
@@ -106,9 +114,9 @@ Save validates the draft, checks existing values against the active settings and
 
 ## Session and window recovery
 
-Before starting the worker, the [instance guard](../crates/statwisp/src/desktop/instance.rs) locks a file in a per-user directory keyed by desktop session and display variables. It prefers the runtime directory and falls back to local application data. A second launch creates a restore marker and exits. A native filesystem watcher consumes the marker and forwards the same restore command as the tray. The marker carries no payload. The operating system releases the lock on process exit.
+Before starting the worker, the [instance guard](../crates/statwisp/src/desktop/instance.rs) locks a file in a per-user directory keyed by desktop session and display variables. It prefers the runtime directory and falls back to local application data. A second launch creates a restore marker and signals a session-local event on Windows. The first process waits for that event on Windows or a filesystem notification on other platforms. It consumes the marker before forwarding the same restore command as the tray. The marker carries no payload. The operating system releases the lock on process exit.
 
-The [placement store](../crates/statwisp/src/desktop/placement.rs) keeps logical offsets from the visible display origin and a display UUID in `statwisp/placement.json` under the user state directory, falling back to local application data. Linux normally uses `~/.local/state/statwisp/placement.json`. The monitor saves on hide, page changes and normal exit. Missing or invalid state falls back to a centered window. A missing display falls back to the primary display. The settings window can move inward to fit while retaining the original monitor position. Wayland skips positioning.
+The [placement store](../crates/statwisp/src/desktop/placement.rs) keeps logical offsets from the display origin and a monitor name in `statwisp/placement.json` under the user state directory, falling back to local application data. Linux normally uses `~/.local/state/statwisp/placement.json`. The monitor saves on hide, page changes and normal exit. Missing or invalid state falls back to a centered window. A missing display falls back to the primary display. The settings window can move inward to fit while retaining the original monitor position. Wayland skips positioning.
 
 Click-through requires a registered status item. The monitor uses AppKit’s `ignoresMouseEvents` on macOS and an empty input shape on X11. Settings and recovery open an interactive window. The controller recreates the window when its input mode changes, leaving the sampler intact.
 

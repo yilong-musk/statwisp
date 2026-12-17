@@ -1,7 +1,17 @@
-use std::{error::Error, sync::mpsc, thread, time::Duration};
+use std::{
+    error::Error,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use uiautomation::{
-    UIAutomation,
+    UIAutomation, UIElement,
+    events::{CustomStructureChangedEventHandlerFn, UIStructureChangeEventHandler},
     types::{ControlType, TreeScope, UIProperty},
 };
 use winsafe::{self as win, AtomStr, HWND, HwndPlace, POINT, SIZE, co};
@@ -10,6 +20,7 @@ use super::{Event, Proxy};
 
 const HEIGHT: i32 = 40;
 const GAP: i32 = 6;
+const RESCAN: Duration = Duration::from_secs(10);
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct Space {
@@ -59,30 +70,79 @@ fn observe(
     )?;
     let cache = automation.create_cache_request()?;
     cache.add_property(UIProperty::BoundingRectangle)?;
+    let dirty = Arc::new(AtomicBool::new(true));
+    let signal = dirty.clone();
+    let callback: Box<CustomStructureChangedEventHandlerFn> = Box::new(move |_, _, _| {
+        signal.store(true, Ordering::Relaxed);
+        Ok(())
+    });
+    let handler = UIStructureChangeEventHandler::from(callback);
+    let mut subscription: Option<(isize, UIElement)> = None;
+    let mut previous = None;
+    let mut next_scan = Instant::now();
     loop {
-        let slot = locate(&automation, &buttons, &cache);
+        let layout = locate();
+        let bar = layout.as_ref().map(|l| l.bar.ptr() as isize);
+        if subscription.as_ref().map(|(id, _)| *id) != bar {
+            if let Some((_, root)) = subscription.take() {
+                let _ = automation.remove_structure_changed_event_handler(&root, &handler);
+            }
+            if let Some(id) = bar
+                && let Ok(root) = automation.element_from_handle(id.into())
+                && automation
+                    .add_structure_changed_event_handler(&root, TreeScope::Subtree, None, &handler)
+                    .is_ok()
+            {
+                subscription = Some((id, root));
+            }
+        }
+        // Coalesce Explorer events and periodically recover from missed layout changes.
+        let geometry = layout
+            .as_ref()
+            .map(|l| (l.bar.ptr(), l.bounds, l.right, l.dpi, l.light));
+        if dirty.swap(false, Ordering::Relaxed)
+            || previous != geometry
+            || Instant::now() >= next_scan
+        {
+            let slot = layout.and_then(|layout| layout.measure(&automation, &buttons, &cache));
+            next_scan = if slot.is_some() && subscription.is_some() || bar.is_none() {
+                Instant::now() + RESCAN
+            } else {
+                Instant::now()
+            };
+            previous = geometry;
+            if proxy.send_event(Event::Taskbar(slot)).is_err() {
+                break;
+            }
+        }
         match control.try_recv() {
             Ok(value) => paused = value,
-            Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
+            Err(mpsc::TryRecvError::Disconnected) => break,
             Err(mpsc::TryRecvError::Empty) => {}
-        }
-        if proxy.unbounded_send(Event::Taskbar(slot)).is_err() {
-            return Ok(());
         }
         let interval = Duration::from_secs(if paused { 3 } else { 1 });
         match control.recv_timeout(interval) {
             Ok(value) => paused = value,
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
+    if let Some((_, root)) = subscription {
+        let _ = automation.remove_structure_changed_event_handler(&root, &handler);
+    }
+    Ok(())
 }
 
-fn locate(
-    automation: &UIAutomation,
-    buttons: &uiautomation::core::UICondition,
-    cache: &uiautomation::core::UICacheRequest,
-) -> Option<Space> {
+struct Layout {
+    bar: HWND,
+    bounds: win::RECT,
+    right: i32,
+    dpi: u32,
+    height: i32,
+    light: bool,
+}
+
+fn locate() -> Option<Layout> {
     let bar = HWND::FindWindow(Some(AtomStr::from_str("Shell_TrayWnd")), None).ok()??;
     let bounds = bar.GetWindowRect().ok()?;
     let screen = bar
@@ -124,42 +184,70 @@ fn locate(
         return None;
     }
 
-    // On Windows 11 the legacy task list window can end before the last visible button.
-    let root = automation
-        .element_from_handle((bar.ptr() as isize).into())
-        .ok()?;
-    let mut left = None;
-    for button in root
-        .find_all_build_cache(TreeScope::Descendants, buttons, cache)
-        .ok()?
-    {
-        let rect = button.get_cached_bounding_rectangle().ok()?;
-        // The overflow chevron expands past the tray edge while its center stays inside.
-        if rect.get_left().midpoint(rect.get_right()) >= right
-            || rect.get_right() <= bounds.left
-            || rect.get_bottom() <= bounds.top
-            || rect.get_top() >= bounds.bottom
-        {
-            continue;
-        }
-        left = left.max(Some(rect.get_right()));
-    }
-    Some(Space {
-        bar,
-        left: left? + scale(GAP),
-        right: right - scale(GAP),
-        y: (bounds.top + bounds.bottom - height) / 2,
-        height,
-        dpi,
-        light: matches!(
-            win::HKEY::CURRENT_USER.RegGetValue(
-                Some(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-                Some("SystemUsesLightTheme"),
-                co::RRF::RT_REG_DWORD,
-            ),
-            Ok(win::RegistryValue::Dword(1))
+    let light = matches!(
+        win::HKEY::CURRENT_USER.RegGetValue(
+            Some(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            Some("SystemUsesLightTheme"),
+            co::RRF::RT_REG_DWORD,
         ),
+        Ok(win::RegistryValue::Dword(1))
+    );
+    Some(Layout {
+        bar,
+        bounds,
+        right,
+        dpi,
+        height,
+        light,
     })
+}
+
+impl Layout {
+    fn measure(
+        self,
+        automation: &UIAutomation,
+        buttons: &uiautomation::core::UICondition,
+        cache: &uiautomation::core::UICacheRequest,
+    ) -> Option<Space> {
+        let Self {
+            bar,
+            bounds,
+            right,
+            dpi,
+            height,
+            light,
+        } = self;
+        let gap = (GAP * dpi as i32 + 48) / 96;
+        // On Windows 11 the legacy task list window can end before the last visible button.
+        let root = automation
+            .element_from_handle((bar.ptr() as isize).into())
+            .ok()?;
+        let mut left = None;
+        for button in root
+            .find_all_build_cache(TreeScope::Descendants, buttons, cache)
+            .ok()?
+        {
+            let rect = button.get_cached_bounding_rectangle().ok()?;
+            // The overflow chevron expands past the tray edge while its center stays inside.
+            if rect.get_left().midpoint(rect.get_right()) >= right
+                || rect.get_right() <= bounds.left
+                || rect.get_bottom() <= bounds.top
+                || rect.get_top() >= bounds.bottom
+            {
+                continue;
+            }
+            left = left.max(Some(rect.get_right()));
+        }
+        Some(Space {
+            bar,
+            left: left? + gap,
+            right: right - gap,
+            y: (bounds.top + bounds.bottom - height) / 2,
+            height,
+            dpi,
+            light,
+        })
+    }
 }
 
 impl Space {
@@ -186,6 +274,13 @@ impl Space {
             window.set_style_ex(window.style_ex() | co::WS_EX::NOACTIVATE);
             win::SetLastError(co::ERROR::SUCCESS);
             window.SetParent(&self.bar)?;
+            // Explorer resets the layered surface when the window becomes a child.
+            window.set_style_ex(window.style_ex() | co::WS_EX::LAYERED);
+            window.SetLayeredWindowAttributes(
+                super::gdi::color(super::gdi::KEY),
+                255,
+                co::LWA::COLORKEY,
+            )?;
             flags |= co::SWP::SHOWWINDOW | co::SWP::FRAMECHANGED;
         }
         window.SetWindowPos(

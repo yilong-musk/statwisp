@@ -1,6 +1,6 @@
 # StatWisp
 
-StatWisp is a desktop system monitor for macOS, Windows and Linux, built with Rust and [GPUI](https://www.gpui.rs/). Keep live readings in a floating overlay, the macOS menu bar or the Windows taskbar.
+StatWisp is a desktop system monitor for macOS, Windows and Linux, built with Rust and native desktop windows. Keep live readings in a floating overlay, the macOS menu bar or the Windows taskbar.
 
 [Run from source](#run-from-source) · [Build a macOS app](#build-a-local-macos-app) · [User guide](docs/usage.md) · [Configuration](docs/architecture.md#configuration-and-storage)
 
@@ -18,7 +18,7 @@ StatWisp is a prototype. See the [release guide](docs/releases.md) for package f
 | Platform | Desktop integration | GPU readings |
 | --- | --- | --- |
 | [macOS](docs/usage.md#macos-controls) | Menu bar meters with an automatic [narrow layout](docs/images/macos-menu-bar-narrow.png) and an optional icon-only mode. The overlay supports click-through and all Spaces. | Apple silicon reports utilization and **Shared** memory when available. GPU readings are unavailable on Intel Macs. |
-| [Windows](docs/usage.md#windows-taskbar) | Tray icon and a widget on the primary horizontal taskbar. The widget hides when space runs out. | NVIDIA usage and VRAM via NVML. |
+| [Windows](docs/usage.md#windows-taskbar) | Tray icon and a widget on the primary horizontal taskbar. The widget hides when space runs out. | NVIDIA usage and VRAM via NVAPI with an NVML fallback. |
 | [Linux](docs/platforms.md#linux) | [Overlay](docs/images/overlay.png) on X11 and Wayland. The tray needs a StatusNotifier host. Click-through requires X11 input shapes and an active tray. | NVIDIA usage and VRAM via NVML. |
 
 ## Run from source
@@ -27,12 +27,12 @@ StatWisp is a prototype. See the [release guide](docs/releases.md) for package f
 
 Install [rustup](https://rustup.rs/). The [toolchain file](rust-toolchain.toml) selects Rust 1.100.1, rustfmt and Clippy.
 
-- **macOS** requires Xcode with the Metal toolchain.
-- **Windows** requires the MSVC toolchain and Windows SDK with `fxc.exe`.
-- **Linux** requires a GPUI-compatible graphics driver. On Ubuntu, install the build dependencies below.
+- **macOS** requires Xcode and its Swift compiler.
+- **Windows** requires the MSVC toolchain and Windows SDK.
+- **Linux** uses Cairo with X11 or Wayland. On Ubuntu, install the following build and runtime dependencies.
 
 ```sh
-sudo apt install build-essential pkg-config libfontconfig1-dev \
+sudo apt install build-essential pkg-config libcairo2-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev \
   libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
 ```
 

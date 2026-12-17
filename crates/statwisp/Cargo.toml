@@ -8,14 +8,11 @@ publish.workspace = true
 
 [features]
 default = ["x11"]
-x11 = ["gpui_platform/x11", "dep:raw-window-handle", "dep:x11rb"]
+x11 = ["winit/x11", "softbuffer/x11", "softbuffer/x11-dlopen", "dep:raw-window-handle", "dep:x11rb"]
 
 [dependencies]
 dirs = "7"
-futures = "0.3"
-gpui = "0.3.0"
-gpui_platform = { version = "0.3.0", features = ["wayland", "font-kit"] }
-notify = "8.2"
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "wayland", "wayland-dlopen"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smol_str = { version = "0.3", default-features = false }
@@ -26,14 +23,23 @@ toml = { version = "1.2", default-features = false, features = ["parse", "serde"
 toml_edit = "0.25"
 tray-icon = { version = "0.25.1", default-features = false }
 
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+notify = "8.2"
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 nvml-wrapper = "0.13"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-uiautomation = { version = "0.24", default-features = false, features = ["input"] }
-winsafe = { version = "0.0.29", features = ["advapi", "ole"] }
+# This API separates adapter discovery from GetIfEntry2 counter refreshes.
+interface-counters = { package = "sysinfo", version = "=0.32.1", default-features = false, features = ["network"] }
+nvapi = { version = "0.1.4", default-features = false }
+uiautomation = { version = "0.24", default-features = false, features = ["input", "event", "dialog"] }
+winsafe = { version = "0.0.29", features = ["advapi", "ole", "gdi"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+futures = "0.3"
+cairo-rs = { version = "0.18", default-features = false }
+softbuffer = { version = "0.4", default-features = false, features = ["wayland", "wayland-dlopen"] }
 raw-window-handle = { version = "0.6", optional = true }
 tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
 x11rb = { version = "0.13", features = ["shape"], optional = true }
@@ -50,6 +56,9 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry", "NSString"] }
 raw-window-handle = { version = "0.6", features = ["std"] }
+
+[build-dependencies]
+embed-manifest = "1.5.1"
 
 [lints]
 workspace = true

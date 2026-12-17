@@ -2,14 +2,14 @@
 
 ## Prototype verification
 
-The workspace contains a GPUI desktop executable and a one-shot measurement probe. The checks below include the executable, libraries, examples and tests.
+The workspace contains a native desktop executable and a one-shot measurement probe. The checks below include the executable, libraries, examples and tests.
 
 | Target | Check completed | Still requires native execution |
 | --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | Formatting, Clippy, unit tests, WSL2 probe, Xvfb panel and status host checks, Wayland-only build | Verify placement, interaction and real tray hosts in X11 and Wayland sessions |
-| `x86_64-pc-windows-gnu` | Native Windows desktop, probe, six unit tests and [shell checks](#windows-host-check) | Mixed DPI, Explorer restart, sustained resource measurements and distribution |
-| `x86_64-pc-windows-msvc` | Debug type check from Linux with GPUI's placeholder shaders | Compile shaders, link, sample and exercise the Windows shell |
-| `aarch64-apple-darwin` | [Native release build](#macos-host-check), Metal shaders, GPU and disk counters, menu bar, click-through recovery, settings, local app bundle and DMG | Desktop and full-screen Spaces transitions, idle resource baseline, signing, notarization and clean-machine testing |
+| `x86_64-unknown-linux-gnu` | Formatting, Clippy, unit tests, WSL2 probe, Xvfb recovery using the extracted DEB, Wayland-only checks and WSLg surface commits | Verify placement, interaction and real tray hosts in X11 and Wayland sessions |
+| `x86_64-pc-windows-gnu` | Windows portable ZIP, desktop, probe and [shell checks](#windows-host-check) | Mixed DPI, Explorer restart, sustained resource measurements and distribution |
+| `x86_64-pc-windows-msvc` | Cross-target compiler check | Link, sample and exercise the Windows shell |
+| `aarch64-apple-darwin` | Cross-target Rust checks with the Swift bridge build skipped | Build with Xcode, verify AppKit input and rendering, Spaces transitions, idle resources and packaging |
 
 Install the [desktop prerequisites](../README.md#prerequisites) on each native runner. Run the following commands from the workspace root with Rust 1.100.1, then exercise the [desktop checklist](platforms.md).
 
@@ -19,7 +19,7 @@ cargo run --locked --example probe -- config/statwisp.example.toml
 cargo run --locked
 ```
 
-For a supplemental Windows check on Linux, put `llvm-rc` on `PATH` and run the following commands. Use the Windows SDK and `fxc.exe` for native shader verification.
+For a supplemental Windows check on Linux, run the following commands.
 
 ```sh
 rustup target add x86_64-pc-windows-msvc
@@ -27,6 +27,8 @@ cargo check --locked --workspace --all-targets --target x86_64-pc-windows-msvc
 ```
 
 ### macOS host check
+
+The following observations predate the native UI migration. Repeat them on macOS before release.
 
 On 2026-12-16, an M1 Pro Mac with 16 GiB of memory ran the ARM64 release build on macOS 27.3 (26C5035r) with Xcode 27.1, Metal Toolchain 27A266a and Rust 1.100.1. Formatting, Clippy with warnings denied and six tests in both debug and release profiles passed. The probe returned all eight readings. Both the probe and a separate IOKit registry query reported 851 MiB of system memory in use by the GPU during one check. GPU utilization varied between samples.
 
@@ -63,9 +65,68 @@ Active runs warmed up for about a minute. The paused spot check followed menu in
 
 ### Windows host check
 
-On 2026-12-16, the Windows 10.0.26300.9974 host ran the x64 GNU development build on a 1920 × 1080 display at 96 DPI. Rust 1.100.1 and MinGW linked the executable in WSL. Windows compiled all 16 GPUI 0.3 shader entry points with `D3DCompile` from `d3dcompiler_47.dll`, using the vertex and pixel shader 4.1 profiles. The build used those objects through `GPUI_SHADERS_DIR`.
+On 2026-12-17, the Windows 10.0.26300.9974 host ran the portable x64 GNU release with the Win32 overlay and GDI taskbar. The default configuration used all eight readings at one-second intervals and 96 DPI. Each mode started in a new process. An 18-second warm-up preceded 60 seconds of active sampling. Paused checks lasted 20 seconds after five seconds of settling time.
+
+| Mode | Average CPU, one core | Median working set | Median private commit | Million cycles per second |
+| --- | ---: | ---: | ---: | ---: |
+| Overlay, taskbar and tray | 1.15% | 86.1 MiB | 18.5 MiB | 25.72 |
+| Same windows, paused | 0.55% | 90.5 MiB | 18.3 MiB | 16.68 |
+| Tray only | 0.26% | 64.0 MiB | 15.7 MiB | 9.38 |
+| Tray only, paused | 0.00% | 64.0 MiB | 15.7 MiB | 0.25 |
+
+The previous renderer with the same sampling and taskbar optimizations averaged 2.16% of one core with both windows visible, a 183.0 MiB median working set and 66.2 MiB private commit. Tray-only cycles rose from 8.62 to 9.38 million per second despite lower reported CPU time. Host load varied and Windows CPU time has coarse resolution at these rates. These short checks leave the [longer idle protocol](#resource-measurement) outstanding. The new tray working set still exceeds the 40 MiB review threshold.
+
+#### Windows counter refresh comparison
+
+The same host repeated the active checks with the native renderer before and after separating network discovery from counter updates. The tray-only check used the same sampler in a build with an experimental taskbar change. The taskbar observer stayed off in that mode. Part of that check overlapped a separate desktop test. The final two-window measurement and a 30-second tray-only repeat ran separately with the original taskbar implementation. Each row reports counters for one process.
+
+| Mode | Average CPU, one core | Median working set | Median private commit | Process Mcycles/s | Sampler Mcycles/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tray only, before | 0.391% | 64.1 MiB | 15.7 MiB | 11.47 | 10.29 |
+| Tray only, after | 0.156% | 64.0 MiB | 15.6 MiB | 3.67 | 2.38 |
+| Tray only, final package (30 seconds) | 0.208% | 64.0 MiB | 15.6 MiB | 4.73 | 3.22 |
+| Both windows and tray, before | 1.015% | 84.4 MiB | 18.0 MiB | 25.26 | 7.65 |
+| Both windows and tray, after | 0.833% | 89.5 MiB | 18.5 MiB | 19.09 | 2.49 |
+
+The sampler used fewer cycles in both modes. With both windows visible, process cycles fell by 24% and median working set grew by 5.1 MiB. Both end-of-run private working set readings were 16.6 MiB. Host CPU load averaged 40% before and 45% after.
+
+With both windows paused for 20 seconds, the sampler consumed zero cycles in both builds. Process CPU rose from 0.156% to 0.625% of one core across those checks. Taskbar and background activity varied between runs. Replacing structure events with repeated button scans also incurred substantial overhead, so the final build retains the original taskbar observer. The sampler resumed when requested.
+
+All four adapter names matched the previous provider. Its receive and transmit counters fell between the new provider's readings immediately before and after the comparison. A selected adapter produced valid rates across rediscovery and an unavailable name produced no rate.
+
+#### Windows memory comparison
+
+On the same GTX 1050 host, the native builds above and the updated x64 GNU package each ran with all eight readings at one-second intervals. Each run used a fresh process, 14 seconds of warm-up and 30 seconds of measurements. Working set and private commit are medians. Private working set comes from the Windows process counter at the end of each run.
+
+| Mode | Working set | Private working set | Private commit | Process Mcycles/s |
+| --- | ---: | ---: | ---: | ---: |
+| Tray only, before | 63.9 MiB | 14.3 MiB | 15.5 MiB | 3.88 |
+| Tray only, after | 52.5 MiB | 3.6 MiB | 4.9 MiB | 3.93 |
+| Both windows and tray, before | 88.7 MiB | 16.3 MiB | 17.9 MiB | 40.45 |
+| Both windows and tray, after | 75.4 MiB | 5.6 MiB | 7.2 MiB | 30.00 |
+
+The previous driver library accounted for 12.3 MiB of private resident pages. All 24 paired NVAPI and NVML samples agreed on graphics utilization and VRAM to the KiB. Multi-GPU fallback still needs hardware testing. The updated windows skip file-drop registration. Thin LTO, one code generation unit and symbol stripping reduced the Windows executable from 7.07 MiB to 1.88 MiB.
+
+Shared pages still account for about 49 MiB of the tray working set, which exceeds the 40 MiB review threshold. CPU time averaged 0.052% and 0.104% of one core in the two tray runs and 1.46% and 1.25% with both windows. Windows CPU time resolution and varying host load limit comparisons over these short runs.
+
+#### Windows redraw and idle checks
+
+On 2026-12-17, the same Windows host ran x64 GNU release builds before and after retaining the GDI bitmap and replacing the Windows filesystem watcher with a named event. The default layout ran sequentially with ten seconds of warm-up and 45 seconds of sampling at one-second intervals. Host CPU averaged 28% and 27%. The overlay comparison ran both versions concurrently in separate sessions on the same desktop for 45 seconds after relaunching each hidden instance and resuming sampling.
+
+| Active layout | Average CPU, one core | Process Mcycles/s | Main thread Mcycles/s | Median private commit |
+| --- | ---: | ---: | ---: | ---: |
+| Overlay, taskbar and tray, before | 0.764% | 22.14 | 9.63 | 7.56 MiB |
+| Overlay, taskbar and tray, after | 0.521% | 15.79 | 6.21 | 6.82 MiB |
+| Overlay and tray, before | 0.486% | 9.54 | 6.43 | 5.45 MiB |
+| Overlay and tray, after | 0.278% | 7.70 | 4.84 | 5.48 MiB |
+
+In a paired 15-second check with only the tray visible and sampling paused, process cycles fell from 273,000 to 5,800 per second. CPU time rounded to zero for both. With both windows visible and paused, process cycles rose from 7.28 to 15.23 million per second in separate 15-second checks. The second overlapped compilation and host CPU rose from 25% to 59%. Both the sampler and the new restore thread recorded zero cycles in that run. Shell activity remains variable. Repeat the [idle protocol](#resource-measurement) before drawing conclusions about sustained resource use.
+
+A diagnostic build replayed five fixed reading changes in medium Classic and small Graphite at 96 DPI. All 20 overlay and taskbar captures matched forced full repaints byte for byte, including shorter numbers, unit changes and a missing GPU reading.
 
 ![Live StatWisp panel captured on Windows](images/windows-overlay.png)
+
+The following checks on 2026-12-16 covered the earlier desktop renderer on Windows 10.0.26300.9974 at 1920 × 1080 and 96 DPI. Rust 1.100.1 and MinGW linked the x64 GNU executable in WSL.
 
 The probe returned CPU, RAM, disk read and write rates, network rates, GPU usage and VRAM on two consecutive runs. The GeForce GTX 1050 reported 1107 MiB of 2048 MiB used in both the probe and `nvidia-smi` during the first check. The monitor displayed all eight readings in a 352 × 136 client area. Panel and tray readings updated together. The checks covered pause and resume, saving to a disposable TOML file, tray commands, quit and a second launch while hidden. Three hide/show cycles and a relaunch preserved the position and left a single interactive instance. Windows click-through remains disabled.
 
@@ -85,7 +146,7 @@ The overflow chevron expanded from 32 to 57 pixels during animation at 96 DPI. A
 
 ### Linux status host test
 
-Use the default `x11` feature with Xvfb, xauth, dbus-run-session, the X11 libraries and a GPUI-compatible graphics driver. Linux CI runs the test on the workspace binary. The Release workflow sets `STATWISP_TEST_BINARY=/usr/bin/statwisp` to run both launches against the installed DEB. To run locally, use the following command from the workspace root.
+Use the default `x11` feature with Xvfb, xauth, dbus-run-session, Cairo and the X11 libraries. Linux CI runs the test on the workspace binary. The Release workflow sets `STATWISP_TEST_BINARY=/usr/bin/statwisp` to run both launches against the installed DEB. To run locally, use the following command from the workspace root.
 
 ```sh
 cargo test --locked -p statwisp --test status_host -- --ignored
@@ -93,7 +154,7 @@ cargo test --locked -p statwisp --test status_host -- --ignored
 
 The test starts a private display and session bus with a simulated StatusNotifier watcher. It starts hidden, pauses, relaunches while paused and resumes through the D-Bus menu. It reads the X11 input region to verify click-through and recovery via the menu, a second launch and watcher loss. It then restores the watcher, hides the recovered overlay, quits and checks that the configuration is unchanged. Actual panel behavior still needs KDE and GNOME sessions.
 
-The [GPUI overlay capture](images/overlay.png) comes from a separate Xvfb session without a status host. That run exercised the context menu from the header and the lower edge, mouse and keyboard selection, dismissal, opening settings and quitting. Hide is unavailable without a host.
+The [earlier overlay capture](images/overlay.png) comes from a separate Xvfb session without a status host. That run exercised the context menu from the header and the lower edge, mouse and keyboard selection, dismissal, opening settings and quitting. Hide is unavailable without a host.
 
 ## Shared milestones
 

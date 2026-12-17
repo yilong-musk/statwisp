@@ -10,12 +10,14 @@ By default, the overlay keeps download and upload rates in the draggable header.
 
 - CPU, RAM and GPU use ten segments, each covering ten percentage points.
 - On Apple silicon, **Shared** shows GiB of system memory in use by the GPU. The segments show its share of physical RAM. This memory is already part of system usage. Keep the existing `vram` key in your metric list.
-- On Windows and Linux with NVIDIA NVML, **VRAM** shows used and total memory on the first GPU. Its segments show the percentage in use.
+- On Windows and Linux with a supported NVIDIA driver, **VRAM** shows used and total memory on the first GPU. Its segments show the percentage in use.
 - Disk reads and writes share a logarithmic scale. Idle rates leave all segments dark. The first segment covers up to 4 KiB/s. Each additional segment quadruples the upper bound, reaching 1 GiB/s at ten segments. Higher rates still appear in the numeric readout.
 
 Missing readings appear as `--`. GPU counters depend on driver support and are unavailable on Intel Macs.
 
 CPU usage, disk rates and network rates appear after one full interval. Hiding the overlay keeps the tray running. Without a tray, the menu omits the option to hide the overlay and closing it asks whether to quit.
+
+On Windows, network rates update at the sampling interval. StatWisp checks for adapter changes about every ten seconds at the default interval. After switching networks, allow one more sample for rates to appear.
 
 ## Choose and order metrics
 
@@ -41,7 +43,7 @@ Press **⌘,** while StatWisp is active or use **Settings…** in the menu bar. 
 
 - **Compact menu bar** replaces all columns with one CPU icon. Click it to open the menu.
 - **Show overlay on all Spaces** keeps the monitor visible across regular desktops. Settings stays on one desktop. Full-screen apps can cover the monitor.
-- **Click-through** sends clicks to the app underneath. Reopen StatWisp from the Dock or choose **StatWisp → Restore Interaction** to move the monitor again. Turn off **Click-through** and save for a permanent change.
+- **Click-through** sends clicks to the app underneath. Activate StatWisp from the Dock and choose **StatWisp → Restore Interaction** to move the monitor again. Turn off **Click-through** and save for a permanent change.
 
 Press **⌘Q** to quit.
 
@@ -73,14 +75,14 @@ The desktop saves changes to the file you pass in. Keep the original example unc
 
 - Choose **Overlay size** in Settings. With the default metrics, **Small** is 248 × 100, **Medium** is 300 × 116 and **Large** is 352 × 136 logical pixels. The app uses Medium when no size is saved. Select **Save**, then **Back** to use the new size. Width adjusts to the selected metrics.
 - Choose a **Skin** to preview its colors in Settings. **Classic** is the default with colored meters. **Graphite** uses muted gray tones across the monitor, context menu and settings. Select **Save**, then **Back** to see the monitor.
-- Background opacity defaults to 80% and adjusts in five percentage points. Existing files keep their saved opacity. Sampling intervals adjust in 500 ms steps. Select one or more network interfaces, or choose **All** to clear the filter. The editor includes configured interfaces even when disconnected.
+- Overlay opacity defaults to 80% and adjusts in five percentage points. Windows and macOS apply opacity to the whole monitor. X11 needs a compositor that supports window opacity. Wayland uses an opaque surface. Existing files keep their saved opacity. Sampling intervals adjust in 500 ms steps. Select one or more network interfaces, or choose **All** to clear the filter. The editor includes configured interfaces even when disconnected.
 - On Windows, the **Overlay** switch in the right-click menu also controls startup visibility. Other platforms have **Show overlay at startup** in Settings. **Always on top** requests pinning where supported. Wayland controls stacking.
 - **Save** writes and applies the draft. **Discard** returns to the monitor without applying it. **Reload file** replaces the draft and active settings with a valid external edit. Exact intervals and opacity values can also be set in TOML.
 - If the file has been deleted, Save recreates it from the current draft. If the file contains invalid or conflicting changes, Save leaves it untouched. Correct the file if necessary and reload before editing again. Paused sampling stays paused.
 
 ### Size previews
 
-The three sizes below use Graphite at 80% background opacity on Windows.
+The three sizes below use Graphite at 80% overlay opacity on Windows.
 
 | Overlay size | Windows preview |
 | --- | --- |
@@ -94,4 +96,4 @@ Launch StatWisp again in the same desktop session to bring back an interactive w
 
 With a working status item on macOS or an X11 tray with X Shape input support, **Settings → Click-through** lets mouse clicks reach the window underneath the monitor. Save and return to the monitor to enable it. Choose **Restore interaction** in the tray or relaunch StatWisp to regain control. Losing the tray also restores input. These recovery actions leave the saved preference intact. Saving, reloading or explicitly showing the hidden overlay from the tray reapplies it.
 
-The monitor remembers its position when hidden, when switching pages and on normal quit. Where GPUI exposes placement, StatWisp fits the window within the reported display area when it reopens. Wayland controls placement. On X11 the window manager decides whether to honor **Always on top**.
+The monitor remembers its position when hidden, when switching pages and on normal quit. Where the desktop supports absolute placement, StatWisp fits the window within the reported display area when it reopens. Wayland controls placement. On X11 the window manager decides whether to honor **Always on top**.

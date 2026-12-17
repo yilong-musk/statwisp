@@ -13,15 +13,15 @@ The targets advance together. A platform can offer a different presentation when
 | Click-through | Disabled | AppKit with a menu bar item | X11 with Shape 1.1 and a tray. Disabled on Wayland |
 | Recovery | Restore interaction from tray or relaunch | Restore from menu bar or relaunch | Restore from host or relaunch. Interactive window when host is missing |
 
-**Windows taskbar scope.** A non-activating GPUI tool window occupies a free gap to the left of the primary notification area. Explorer retains ownership of all taskbar space. The strip can disappear when applications fill the gap. It requires a horizontal taskbar with a reserved work area, readable button geometry and a visible notification area. The tray and floating panel work independently.
+**Windows taskbar scope.** A non-activating Win32 child window occupies a free gap to the left of the primary notification area. Explorer retains ownership of all taskbar space. The strip can disappear when applications fill the gap. It requires a horizontal taskbar with a reserved work area, readable button geometry and a visible notification area. The tray and floating panel work independently.
 
 **Linux panel scope.** The panel decides whether to show the item or tooltip. A text feed for Waybar or another panel can be added later using the same view model. No desktop extension is required for standalone overlay mode.
 
-## GPUI window behavior
+## Native window behavior
 
-The panel requests a transparent, non-resizable client area with an application-drawn drag region. GPUI handles window movement and the OS decides which requests to honor. The Windows backend uses a topmost `PopUp` for pinned panels. macOS uses `Floating`. The [AppKit adapter](../crates/statwisp/src/desktop/macos.rs) requests `CanJoinAllSpaces` for the monitor when enabled. Unpinned panels use `Normal`. Verify focus, input and scaling on each native backend.
+The panel requests a borderless, fixed-size window. Dragging the header starts a native window move. Pinned panels request `WindowLevel::AlwaysOnTop`. The [AppKit adapter](../crates/statwisp/src/desktop/macos.rs) requests `CanJoinAllSpaces` when enabled. Verify focus, input and scaling on each desktop.
 
-On X11 the [platform adapter](../crates/statwisp/src/desktop/x11.rs) reads the GPUI window handle and sends the window manager a `_NET_WM_STATE_ABOVE` request. This keeps the panel under window manager control for dragging. Wayland uses an ordinary GPUI window and leaves stacking to the compositor. Recheck the effective behavior after changing the pin preference.
+On X11, winit requests pinning and configures the X Shape input region. The [platform adapter](../crates/statwisp/src/desktop/x11.rs) requests opacity through `_NET_WM_WINDOW_OPACITY`. Wayland uses an opaque shared memory buffer and leaves placement and stacking to the compositor.
 
 ## Recovery cases
 
@@ -38,7 +38,7 @@ Use runtime capabilities for `status_available`, `absolute_position`, `topmost`,
 | System resumes or a provider resets | Rebuild the affected baseline. Keep valid fields visible and suppress bogus spikes. |
 | Overlay renderer fails | Preserve the status menu if available. If no control path survives, report the startup failure and exit. |
 
-Click-through defaults to off. Xvfb checks cover X11 input regions and recovery. GPUI reports an X screen spanning its monitors, so per-monitor positioning and reserved areas need additional desktop testing. A user should never have to edit the settings file to regain control.
+Click-through defaults to off. Xvfb checks cover X11 input regions and recovery. Check monitor placement and reserved desktop areas under a real window manager. A user should never have to edit the settings file to regain control.
 
 ## Platform evidence
 
@@ -61,7 +61,7 @@ Use an [NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusi
 
 ### Linux
 
-Validate host behavior against the [StatusNotifierItem specification](https://specifications.freedesktop.org/status-notifier-item/latest-single/) and window behavior against the [GPUI window options](https://docs.rs/gpui/latest/gpui/struct.WindowOptions.html). D-Bus registration and window placement are separate capabilities.
+Validate host behavior against the [StatusNotifierItem specification](https://specifications.freedesktop.org/status-notifier-item/latest-single/). D-Bus registration and window placement are separate capabilities.
 
 - Test KDE Plasma with a host, GNOME without a status extension, and an X11 session with a compositor. Record desktop, display protocol and host availability.
 - On Wayland initiate a move from a user drag. Hide absolute-coordinate controls and unsupported pinning options.

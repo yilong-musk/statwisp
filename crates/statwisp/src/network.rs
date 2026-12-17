@@ -1,7 +1,38 @@
 use std::ffi::OsStr;
 
 use statwisp_core::{Counters, DeviceCounters};
-use sysinfo::Networks;
+#[cfg(not(target_os = "windows"))]
+pub(super) use sysinfo::Networks;
+
+#[cfg(target_os = "windows")]
+pub(super) struct Networks {
+    adapters: interface_counters::Networks,
+    scanned: Option<std::time::Instant>,
+}
+
+#[cfg(target_os = "windows")]
+impl Networks {
+    pub(super) fn new() -> Result<Self, std::convert::Infallible> {
+        Ok(Self {
+            adapters: interface_counters::Networks::new(),
+            scanned: None,
+        })
+    }
+
+    fn sample(&mut self) -> &interface_counters::Networks {
+        use std::time::{Duration, Instant};
+        if self
+            .scanned
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
+        {
+            self.adapters = interface_counters::Networks::new_with_refreshed_list();
+            self.scanned = Some(Instant::now());
+        } else {
+            self.adapters.refresh();
+        }
+        &self.adapters
+    }
+}
 
 pub(super) fn collect(
     networks: Option<&mut Networks>,
@@ -17,11 +48,14 @@ pub(super) fn collect(
     }
 
     if let Some(networks) = networks {
+        #[cfg(not(target_os = "windows"))]
         networks.refresh(true);
+        #[cfg(target_os = "windows")]
+        let networks = networks.sample();
         for (name, data) in networks.iter() {
-            if selected.is_empty() || selected.iter().any(|s| OsStr::new(s) == name) {
+            if selected.is_empty() || selected.iter().any(|s| OsStr::new(s) == OsStr::new(name)) {
                 counters.insert(
-                    name.clone(),
+                    name.into(),
                     Counters {
                         input: data.total_received(),
                         output: data.total_transmitted(),

@@ -11,36 +11,6 @@ use tray_icon::{
 
 use super::{Command, Event, Proxy};
 
-#[cfg(target_os = "macos")]
-pub(super) fn install_app_menu(cx: &mut gpui::App, proxy: &Proxy) {
-    use gpui::{KeyBinding, Menu, MenuItem};
-
-    gpui::actions!(statwisp, [Restore, OpenMetrics, OpenSettings, Quit]);
-
-    fn handler<A>(proxy: &Proxy, command: Command) -> impl Fn(&A, &mut gpui::App) + use<A> {
-        let proxy = proxy.clone();
-        move |_, _| {
-            let _ = proxy.unbounded_send(Event::Command(command));
-        }
-    }
-
-    cx.on_action::<Restore>(handler(proxy, Command::Restore));
-    cx.on_action::<OpenMetrics>(handler(proxy, Command::Metrics));
-    cx.on_action::<OpenSettings>(handler(proxy, Command::Settings));
-    cx.on_action::<Quit>(handler(proxy, Command::Quit));
-    cx.bind_keys([
-        KeyBinding::new("cmd-,", OpenSettings, None),
-        KeyBinding::new("cmd-q", Quit, None),
-    ]);
-    cx.set_menus([Menu::new("StatWisp").items([
-        MenuItem::action("Restore Interaction", Restore),
-        MenuItem::action("Metrics…", OpenMetrics),
-        MenuItem::action("Settings…", OpenSettings),
-        MenuItem::separator(),
-        MenuItem::action("Quit StatWisp", Quit),
-    ])]);
-}
-
 pub(super) fn install_handlers(proxy: &Proxy) {
     let target = std::sync::Arc::downgrade(proxy);
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -54,7 +24,7 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             _ => return,
         };
         if let Some(proxy) = target.upgrade() {
-            let _ = proxy.unbounded_send(Event::Command(command));
+            let _ = proxy.send_event(Event::Command(command));
         }
     }));
     #[cfg(target_os = "windows")]
@@ -69,18 +39,10 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             } = event
                 && let Some(proxy) = target.upgrade()
             {
-                let dpi = winsafe::HWND::FindWindow(
-                    Some(winsafe::AtomStr::from_str("Shell_TrayWnd")),
-                    None,
-                )
-                .ok()
-                .flatten()
-                .map(|bar| bar.GetDpiForWindow())
-                .filter(|dpi| *dpi > 0)
-                .unwrap_or(96);
-                let logical = |value: f64| gpui::px(value as f32 * 96. / dpi as f32);
-                let position = gpui::point(logical(position.x), logical(position.y));
-                let _ = proxy.unbounded_send(Event::StatusMenu(position));
+                let _ = proxy.send_event(Event::StatusMenu(winit::dpi::PhysicalPosition::new(
+                    position.x as i32,
+                    position.y as i32,
+                )));
             }
         }));
     }
@@ -95,7 +57,7 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             } = event
                 && let Some(proxy) = target.upgrade()
             {
-                let _ = proxy.unbounded_send(Event::Command(Command::MenuBarClick));
+                let _ = proxy.send_event(Event::Command(Command::MenuBarClick));
             }
         }));
     }
@@ -256,4 +218,27 @@ fn icon(level: Option<u8>) -> Icon {
         }
     }
     Icon::from_rgba(pixels, 32, 32).expect("32 by 32 RGBA icon")
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn app_menu() -> Result<Menu, Box<dyn Error>> {
+    use tray_icon::menu::{
+        Submenu,
+        accelerator::{Accelerator, Code, Modifiers},
+    };
+    let shortcut = |key| Some(Accelerator::new(Modifiers::META, key));
+    let app = Submenu::with_items(
+        "StatWisp",
+        true,
+        &[
+            &MenuItem::with_id("restore", "Restore Interaction", true, None),
+            &MenuItem::with_id("metrics", "Metrics…", true, None),
+            &MenuItem::with_id("settings", "Settings…", true, shortcut(Code::Comma)),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id("quit", "Quit StatWisp", true, shortcut(Code::KeyQ)),
+        ],
+    )?;
+    let menu = Menu::with_items(&[&app])?;
+    menu.init_for_nsapp();
+    Ok(menu)
 }

@@ -1,14 +1,12 @@
+use super::{Command, Frame, Palette, Rect};
 use std::path::Path;
 
-use gpui::{App, ElementId, FontWeight, SharedString, div, prelude::*, px, rgb};
 use statwisp::settings::{
     Draft, MAX_INTERVAL, MAX_OPACITY, MIN_INTERVAL, MIN_OPACITY, OverlaySize, Settings, Skin,
 };
 use sysinfo::Networks;
 
-use super::{Command, Event, Palette, Proxy};
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Edit {
     Interval(i64),
     Opacity(i8),
@@ -26,11 +24,11 @@ pub(crate) enum Edit {
     Interface(usize),
 }
 
-#[derive(Clone)]
-pub(crate) struct Editor {
+pub(in crate::desktop) struct Editor {
     pub draft: Draft,
     pub dirty: bool,
     interfaces: Vec<String>,
+    offset: usize,
     path: String,
     notice: &'static str,
 }
@@ -53,6 +51,7 @@ impl Editor {
             draft: settings.draft().clone(),
             dirty: false,
             interfaces,
+            offset: 0,
             path: path.display().to_string(),
             notice,
         }
@@ -101,296 +100,165 @@ impl Editor {
         self.dirty = &self.draft != active.draft();
         self.notice = if self.dirty { "Unsaved changes" } else { "" };
     }
+}
 
-    pub(super) fn render(
-        &self,
-        proxy: &Proxy,
-        palette: &'static Palette,
-        error: Option<String>,
-        can_enable: bool,
-        cx: &App,
-    ) -> impl IntoElement {
-        let sampling = &self.draft.sampling;
+impl Editor {
+    pub fn draw(&mut self, f: &mut Frame, error: Option<&str>, click_through: bool, wayland: bool) {
         let overlay = &self.draft.overlay;
-        let interval = sampling.interval_ms;
-        let opacity = overlay.opacity_percent;
-        let (width, height) = overlay.size.dimensions_for(&self.draft.metrics);
-        let toggle = |id, on: bool, edit| {
-            choice(proxy, palette, id, if on { "On" } else { "Off" }, on, edit).min_w(px(62.))
-        };
-        let heading = div()
-            .flex()
-            .justify_between()
-            .items_center()
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Settings"),
-            )
-            .child(
-                div()
-                    .text_color(rgb(palette.accent))
-                    .child(if error.is_some() { "" } else { self.notice }),
-            );
-        div()
-            .id("settings")
-            .flex_1()
-            .min_h_0()
-            .my(px(12.))
-            .overflow_y_scroll()
-            .child(heading)
-            .when_some(error, |d, message| {
-                d.child(
-                    div()
-                        .mt(px(6.))
-                        .text_color(rgb(palette.danger))
-                        .child(message),
-                )
-            })
-            .child(row(
-                format!(
-                    "Displayed metrics   {} / {}",
-                    self.draft.metrics.len(),
-                    statwisp::settings::Metric::ALL.len()
-                ),
-                div()
-                    .id("edit-metrics")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(92.))
-                    .h(px(28.))
-                    .cursor_pointer()
-                    .rounded(px(6.))
-                    .bg(rgb(palette.control))
-                    .hover(move |d| d.bg(rgb(palette.hover)))
-                    .child("Edit…")
-                    .on_click({
-                        let proxy = proxy.clone();
-                        move |_, _, _| {
-                            let _ = proxy.unbounded_send(Event::Command(Command::Metrics));
-                        }
-                    }),
-            ))
-            .child(row(
+        let sampling = &self.draft.sampling;
+        let p = Palette::for_skin(overlay.skin);
+        let h = if cfg!(target_os = "macos") { 584 } else { 526 };
+        f.background(p, 416, h);
+        f.hits.push((Rect(0, 0, 416, 62), Command::Drag));
+        f.label(Rect(16, 8, 200, 28), "Settings", 19, p.text);
+        f.label(Rect(16, 36, 384, 22), &self.path, 12, p.muted);
+        let label = |f: &mut Frame, y, text: &str| f.label(Rect(16, y, 158, 26), text, 13, p.text);
+        for (y, name, value, minus, plus) in [
+            (
+                68,
                 "Sampling interval",
-                stepper(
-                    proxy,
-                    palette,
-                    "interval",
-                    format!("{interval} ms"),
-                    Edit::Interval(-500),
-                    Edit::Interval(500),
-                ),
-            ))
-            .child(row(
-                "Background opacity",
-                stepper(
-                    proxy,
-                    palette,
-                    "opacity",
-                    format!("{opacity}%"),
-                    Edit::Opacity(-5),
-                    Edit::Opacity(5),
-                ),
-            ))
-            .child(row(
-                "Skin",
-                div()
-                    .flex()
-                    .gap(px(6.))
-                    .children(Skin::ALL.into_iter().map(|skin| {
-                        choice(
-                            proxy,
-                            palette,
-                            skin.key(),
-                            skin.label(),
-                            overlay.skin == skin,
-                            Edit::Skin(skin),
-                        )
-                        .min_w(px(74.))
-                    })),
-            ))
-            .child(row(
-                format!("Overlay size   {width} × {height}"),
-                div()
-                    .flex()
-                    .gap(px(6.))
-                    .children(OverlaySize::ALL.into_iter().map(|size| {
-                        choice(
-                            proxy,
-                            palette,
-                            size.key(),
-                            size.label(),
-                            overlay.size == size,
-                            Edit::Size(size),
-                        )
-                        .min_w(px(66.))
-                    })),
-            ))
-            .map(|settings| {
-                #[cfg(not(target_os = "windows"))]
-                let settings = settings.child(row(
-                    "Show overlay at startup",
-                    toggle("startup", overlay.visible, Edit::Visibility),
-                ));
-                #[cfg(target_os = "macos")]
-                let settings = settings
-                    .child(row(
-                        "Show overlay on all Spaces",
-                        toggle("spaces", self.draft.macos.all_spaces, Edit::AllSpaces),
-                    ))
-                    .child(row(
-                        "Compact menu bar",
-                        toggle(
-                            "compact",
-                            self.draft.macos.compact_menu_bar,
-                            Edit::CompactMenuBar,
-                        ),
-                    ));
-                settings
-            })
-            .child(if cx.compositor_name() == "Wayland" {
-                row(
-                    "Always on top",
-                    div()
-                        .text_color(rgb(palette.muted))
-                        .child("Controlled by Wayland"),
-                )
-            } else {
-                row(
-                    "Always on top",
-                    toggle("pin", overlay.always_on_top, Edit::Pin),
-                )
-            })
-            .when(can_enable, |d| {
-                d.child(row(
-                    "Click-through",
-                    toggle("click-through", overlay.click_through, Edit::ClickThrough),
-                ))
-            })
-            .child(
-                div()
-                    .mt(px(8.))
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.muted))
-                    .child(if cfg!(target_os = "macos") && can_enable {
-                        "To restore clicks, reopen StatWisp or choose Restore Interaction."
-                    } else if cfg!(target_os = "macos") {
-                        "Click-through requires a menu bar item."
-                    } else if cfg!(target_os = "windows") {
-                        "Click-through is unavailable on Windows."
-                    } else if cx.compositor_name() == "Wayland" {
-                        "Click-through is unavailable on Wayland."
-                    } else if can_enable {
-                        "To restore clicks, relaunch StatWisp or use the tray menu."
-                    } else {
-                        "Click-through requires X11 input shapes and an active tray."
-                    }),
-            )
-            .child(div().mt(px(10.)).child("Network interfaces"))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(6.))
-                    .mt(px(6.))
-                    .child(choice(
-                        proxy,
-                        palette,
-                        "all",
-                        "All",
-                        sampling.interfaces.is_empty(),
-                        Edit::All,
-                    ))
-                    .children(self.interfaces.iter().enumerate().map(|(i, name)| {
-                        choice(
-                            proxy,
-                            palette,
-                            ("interface", i),
-                            name.clone(),
-                            sampling.interfaces.contains(name),
-                            Edit::Interface(i),
-                        )
-                    })),
-            )
-            .child(
-                div()
-                    .mt(px(6.))
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.muted))
-                    .child(self.path.clone()),
-            )
+                format!("{} ms", sampling.interval_ms),
+                Edit::Interval(-500),
+                Edit::Interval(500),
+            ),
+            (
+                101,
+                "Opacity",
+                format!("{}%", overlay.opacity_percent),
+                Edit::Opacity(-5),
+                Edit::Opacity(5),
+            ),
+        ] {
+            if wayland && matches!(minus, Edit::Opacity(_)) {
+                f.label(
+                    Rect(16, y, 384, 26),
+                    "Wayland controls window placement and stacking.",
+                    12,
+                    p.muted,
+                );
+                continue;
+            }
+            label(f, y, name);
+            f.button(p, Rect(208, y, 38, 26), "−", Command::Edit(minus), false);
+            f.text(Rect(246, y, 116, 26), &value, 13, p.text);
+            f.button(p, Rect(362, y, 38, 26), "+", Command::Edit(plus), false);
+        }
+        label(f, 134, "Skin");
+        for (i, skin) in Skin::ALL.into_iter().enumerate() {
+            f.button(
+                p,
+                Rect(180 + i as i32 * 112, 134, 108, 26),
+                skin.label(),
+                Command::Edit(Edit::Skin(skin)),
+                skin == overlay.skin,
+            );
+        }
+        label(f, 167, "Overlay size");
+        for (i, size) in OverlaySize::ALL.into_iter().enumerate() {
+            f.button(
+                p,
+                Rect(180 + i as i32 * 75, 167, 70, 26),
+                size.label(),
+                Command::Edit(Edit::Size(size)),
+                size == overlay.size,
+            );
+        }
+        label(f, 200, "Displayed metrics");
+        f.button(p, Rect(310, 200, 90, 26), "Edit…", Command::Metrics, false);
+        let mut y = 233;
+        let mut toggle = |title: &str, enabled, edit| {
+            label(f, y, title);
+            f.button(
+                p,
+                Rect(330, y, 70, 24),
+                if enabled { "On" } else { "Off" },
+                Command::Edit(edit),
+                enabled,
+            );
+            y += 29;
+        };
+        if !wayland {
+            toggle("Always on top", overlay.always_on_top, Edit::Pin);
+        }
+        #[cfg(not(target_os = "windows"))]
+        toggle("Show overlay at startup", overlay.visible, Edit::Visibility);
+        #[cfg(target_os = "macos")]
+        {
+            toggle(
+                "Show on all Spaces",
+                self.draft.macos.all_spaces,
+                Edit::AllSpaces,
+            );
+            toggle(
+                "Compact menu bar",
+                self.draft.macos.compact_menu_bar,
+                Edit::CompactMenuBar,
+            );
+        }
+        if click_through || overlay.click_through {
+            toggle("Click-through", overlay.click_through, Edit::ClickThrough);
+        }
+        label(f, y, "Network interfaces");
+        f.button(
+            p,
+            Rect(330, y, 70, 24),
+            "All",
+            Command::Edit(Edit::All),
+            sampling.interfaces.is_empty(),
+        );
+        y += 30;
+        let count = ((h - 84 - y) / 29) as usize;
+        self.offset = self.offset.min(self.interfaces.len().saturating_sub(count));
+        for (i, name) in self
+            .interfaces
+            .iter()
+            .enumerate()
+            .skip(self.offset)
+            .take(count)
+        {
+            f.button(
+                p,
+                Rect(16, y, 340, 24),
+                name,
+                Command::Edit(Edit::Interface(i)),
+                sampling.interfaces.contains(name),
+            );
+            y += 29;
+        }
+        if self.interfaces.len() > count {
+            f.button(
+                p,
+                Rect(364, y - 58, 36, 24),
+                "↑",
+                Command::Scroll(-1),
+                false,
+            );
+            f.button(p, Rect(364, y - 29, 36, 24), "↓", Command::Scroll(1), false);
+        }
+        f.label(
+            Rect(16, h - 82, 384, 26),
+            error.unwrap_or(self.notice),
+            12,
+            if error.is_some() { p.danger } else { p.accent },
+        );
+        f.button(
+            p,
+            Rect(16, h - 44, 106, 28),
+            "Reload file",
+            Command::Reload,
+            false,
+        );
+        f.button(
+            p,
+            Rect(198, h - 44, 96, 28),
+            if self.dirty { "Discard" } else { "Back" },
+            Command::Back,
+            false,
+        );
+        f.button(p, Rect(304, h - 44, 96, 28), "Save", Command::Save, true);
     }
-}
 
-fn row(label: impl Into<SharedString>, control: impl IntoElement) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .mt(px(9.))
-        .h(px(29.))
-        .child(label.into())
-        .child(control)
-}
-
-fn stepper(
-    proxy: &Proxy,
-    palette: &'static Palette,
-    id: &'static str,
-    value: String,
-    less: Edit,
-    more: Edit,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .child(choice(proxy, palette, (id, 0_usize), "−", false, less))
-        .child(div().flex().justify_center().w(px(90.)).child(value))
-        .child(choice(proxy, palette, (id, 1_usize), "+", false, more))
-}
-
-fn choice(
-    proxy: &Proxy,
-    palette: &'static Palette,
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    selected: bool,
-    edit: Edit,
-) -> gpui::Stateful<gpui::Div> {
-    let proxy = proxy.clone();
-    let label: SharedString = label.into();
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .px(px(10.))
-        .min_w(px(32.))
-        .h(px(28.))
-        .rounded(px(6.))
-        .cursor_pointer()
-        .text_color(rgb(if selected {
-            palette.accent
-        } else {
-            palette.text
-        }))
-        .bg(rgb(if selected {
-            palette.selection
-        } else {
-            palette.control
-        }))
-        .hover(move |d| {
-            d.bg(rgb(if selected {
-                palette.selection_hover
-            } else {
-                palette.hover
-            }))
-        })
-        .child(label)
-        .on_click(move |_, _, _| {
-            let _ = proxy.unbounded_send(Event::Command(Command::Edit(edit)));
-        })
+    pub fn scroll(&mut self, delta: isize) {
+        self.offset = self.offset.saturating_add_signed(delta);
+    }
 }
