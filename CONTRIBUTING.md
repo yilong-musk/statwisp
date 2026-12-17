@@ -44,10 +44,12 @@ Keep each pull request focused. Explain the user-visible effect, list the checks
 
 ## Merge a pull request
 
-Pull requests into `main` require approval from at least one human reviewer with write access. New commits that change the diff dismiss previous approvals. Only repository administrators may [bypass the approval requirement](https://github.com/yilong-musk/statwisp/rules/29704047) when manually merging a PR.
+Anyone can open a PR. Only people with write access can merge it or enable auto-merge for that PR. No approving review is required.
 
-Everyone, including administrators, must resolve open review threads and wait for the Linux, macOS and Windows checks to pass. Update the branch if there are conflicts.
+Resolve open review threads and any merge conflicts, then wait for the Linux, macOS and Windows checks to pass. Repository administrators can bypass the [branch rules](https://github.com/yilong-musk/statwisp/rules/29702193) only when merging a PR.
 
-Auto-merge is disabled. Check the PR title, which becomes the commit title, then choose **Squash and merge**. GitHub deletes the merged branch in this repository. Switch back to `main` locally and run `git pull --ff-only`.
+Choose **Squash and merge** or **Rebase and merge**. For a squash merge, GitHub defaults to the PR title and description for the commit message. To merge automatically once the requirements are met, select **Enable auto-merge** on the PR while checks are pending.
 
-The [branch rules](https://github.com/yilong-musk/statwisp/rules) block direct pushes, force pushes and deletion of `main`. When renaming a CI job or changing a runner label, update the required check names in the ruleset as part of the change.
+GitHub deletes the merged branch in this repository. Switch back to `main` locally and run `git pull --ff-only`.
+
+The branch rules block direct pushes, force pushes and deletion of `main`. When renaming a CI job or changing a runner label, update the required check names in the ruleset as part of the change.
