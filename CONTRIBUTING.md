@@ -40,6 +40,8 @@ The [X11 status host test](docs/delivery.md#linux-status-host-test) runs separat
 
 Start a short-lived branch from the latest `main`. Open a pull request against `main` when you want CI to run. Each new push to the PR cancels its previous in-progress run. You can also start CI manually from the Actions tab.
 
+CI skips the three native builds for PRs that only change files under `docs/`, the README, contribution guide, agent instructions or PR template. Code and workflow changes, pushes to `main`, tags and manual runs always run the full checks. Each platform caches Rust dependencies between runs, except on tags.
+
 Keep each pull request focused. Explain the user-visible effect, list the checks you ran and identify any untested platforms. Include a cropped screenshot for visual changes. When changing the configuration format, update the [reference](docs/architecture.md#configuration-and-storage) and check that older settings still load.
 
 ## Merge a pull request

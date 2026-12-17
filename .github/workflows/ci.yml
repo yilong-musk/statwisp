@@ -19,28 +19,53 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare the PR merge commit with its base
+        id: scope
+        run: |
+          if git diff --quiet --no-renames HEAD^1 HEAD -- . \
+              ':(exclude)docs/' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+              ':(exclude)AGENTS.md' ':(exclude).github/pull_request_template.md'; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  # Separate jobs preserve the three required check names even when skipped.
+  linux:
+    name: check (ubuntu-24.04)
+    needs: changes
+    if: &build ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    steps: &checks
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Tag runs bypass the cache and this workflow publishes no artifacts.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # zizmor: ignore[cache-poisoning]
+        if: github.ref_type != 'tag'
+        with:
+          cache-bin: false
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libfontconfig1-dev \
-            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libfontconfig1-dev libxcb1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
       - name: Ensure the Metal compiler is available
         if: runner.os == 'macOS'
         run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
-      - name: Check formatting
-        if: runner.os == 'Linux'
-        run: cargo fmt --all -- --check
       - name: Lint all targets
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Lint Wayland-only build
@@ -48,3 +73,17 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
       - name: Run tests
         run: cargo test --locked --workspace
+
+  windows:
+    name: check (windows-latest)
+    needs: changes
+    if: *build
+    runs-on: windows-latest
+    steps: *checks
+
+  macos:
+    name: check (macos-latest)
+    needs: changes
+    if: *build
+    runs-on: macos-latest
+    steps: *checks
