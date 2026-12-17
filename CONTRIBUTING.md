@@ -38,7 +38,7 @@ The [X11 status host test](docs/delivery.md#linux-status-host-test) runs separat
 
 ## Submit a change
 
-Start a short-lived branch from the latest `main`. Open a pull request against `main` when you want CI to run. Each new push to the PR cancels its previous in-progress run. You can also start CI manually from the Actions tab.
+Start a short-lived branch from the latest `main`. Open a pull request against `main` when you want CI to run. New pushes supersede earlier CI runs on the same PR or on `main`. Manual and tag runs are independent of these push runs. You can also start CI manually from the Actions tab.
 
 CI skips the three native builds for PRs that only change files under `docs/`, the README, contribution guide, agent instructions or PR template. Code and workflow changes, pushes to `main`, tags and manual runs always run the full checks. Each platform caches Rust dependencies between runs, except on tags.
 

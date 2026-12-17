@@ -69,7 +69,9 @@ hdiutil verify -quiet "$stage/$dmg"
     hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" "$stage/$dmg"
     trap 'hdiutil detach -quiet "$mount"' EXIT
     codesign --verify --strict "$mount/StatWisp.app"
-    "$mount/StatWisp.app/Contents/MacOS/StatWisp" --help
+    binary="$mount/StatWisp.app/Contents/MacOS/StatWisp"
+    "$binary" --help
+    [[ $("$binary" --version) == "StatWisp $version" ]]
 )
 
 if [[ -e "$output/StatWisp.app" ]]; then

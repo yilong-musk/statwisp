@@ -104,8 +104,15 @@ async fn show_click_through(menu: &Proxy<'_>) -> Result<()> {
     wait_for_overlay(true)
 }
 
+fn app_command() -> Command {
+    Command::new(
+        env::var_os("STATWISP_TEST_BINARY")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_statwisp").into()),
+    )
+}
+
 fn relaunch() -> Result<()> {
-    let mut second = Command::new(env!("CARGO_BIN_EXE_statwisp")).spawn()?;
+    let mut second = app_command().spawn()?;
     let start = Instant::now();
     while second.try_wait()?.is_none() {
         if start.elapsed() >= TIMEOUT {
@@ -151,15 +158,14 @@ fn status_host_recovery() -> Result<()> {
             .serve_at("/StatusNotifierWatcher", Host(sender))?
             .build()
             .await?;
-        let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("tray.toml");
+        let config = tempfile::tempdir()?;
+        let path = config.path().join("tray.toml");
         let source = include_str!("../../../config/statwisp.example.toml")
             .replace("visible = true", "visible = false")
             .replace("click_through = false", "click_through = true")
             .replace("interval_ms = 1000", "interval_ms = 500");
-        fs::write(&path, source)?;
-        let mut app = Command::new(env!("CARGO_BIN_EXE_statwisp"))
-            .arg(path)
-            .spawn()?;
+        fs::write(&path, &source)?;
+        let mut app = app_command().arg(&path).spawn()?;
         let result: Result<()> = async {
             let name = registrations
                 .recv_timeout(TIMEOUT)
@@ -215,6 +221,7 @@ fn status_host_recovery() -> Result<()> {
                 thread::sleep(Duration::from_millis(25));
             }
             assert!(app.wait()?.success());
+            assert_eq!(fs::read_to_string(&path)?, source);
             Ok(())
         }
         .await;

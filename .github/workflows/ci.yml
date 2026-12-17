@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 permissions:
   contents: read
@@ -62,7 +62,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libfontconfig1-dev libxcb1-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            xvfb xauth dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
       - name: Ensure the Metal compiler is available
         if: runner.os == 'macOS'
         run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
@@ -73,6 +74,9 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
       - name: Run tests
         run: cargo test --locked --workspace
+      - name: Exercise tray and overlay recovery under Xvfb
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p statwisp --test status_host -- --ignored
 
   windows:
     name: check (windows-latest)

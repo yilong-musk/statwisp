@@ -81,10 +81,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev \
-            libxkbcommon-x11-dev libwayland-dev desktop-file-utils
+            libxkbcommon-x11-dev libwayland-dev desktop-file-utils \
+            xvfb xauth dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
           ./packaging/linux.sh
           sudo apt-get install -y ./target/dist/*.deb
-          /usr/bin/statwisp --help
+          version=$(python3 packaging/release.py version)
+          test "$(/usr/bin/statwisp --version)" = "StatWisp $version"
+          STATWISP_TEST_BINARY=/usr/bin/statwisp cargo test --release --locked -p statwisp --test status_host -- --ignored
           sudo apt-get purge -y statwisp
           test ! -e /usr/bin/statwisp
       - name: Build and test the Windows installer and portable ZIP

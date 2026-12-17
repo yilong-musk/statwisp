@@ -85,13 +85,13 @@ The overflow chevron expanded from 32 to 57 pixels during animation at 96 DPI. A
 
 ### Linux status host test
 
-Use the default `x11` feature with Xvfb, xauth, dbus-run-session, the X11 libraries and a GPUI-compatible graphics driver. Run the opt-in test from the workspace root.
+Use the default `x11` feature with Xvfb, xauth, dbus-run-session, the X11 libraries and a GPUI-compatible graphics driver. Linux CI runs the test on the workspace binary. The Release workflow sets `STATWISP_TEST_BINARY=/usr/bin/statwisp` to run both launches against the installed DEB. To run locally, use the following command from the workspace root.
 
 ```sh
 cargo test --locked -p statwisp --test status_host -- --ignored
 ```
 
-The test starts a private display and session bus with a simulated StatusNotifier watcher. It starts hidden, pauses, relaunches while paused and resumes through the D-Bus menu. It reads the X11 input region to verify click-through and recovery via the menu, a second launch and watcher loss. It then restores the watcher, hides the recovered overlay and quits. Actual panel behavior still needs KDE and GNOME sessions.
+The test starts a private display and session bus with a simulated StatusNotifier watcher. It starts hidden, pauses, relaunches while paused and resumes through the D-Bus menu. It reads the X11 input region to verify click-through and recovery via the menu, a second launch and watcher loss. It then restores the watcher, hides the recovered overlay, quits and checks that the configuration is unchanged. Actual panel behavior still needs KDE and GNOME sessions.
 
 The [GPUI overlay capture](images/overlay.png) comes from a separate Xvfb session without a status host. That run exercised the context menu from the header and the lower edge, mouse and keyboard selection, dismissal, opening settings and quitting. Hide is unavailable without a host.
 
