@@ -40,12 +40,18 @@ The [X11 status host test](docs/delivery.md#linux-status-host-test) runs separat
 
 Start a short-lived branch from the latest `main`. Open a pull request against `main` when you want CI to run. Each new push to the PR cancels its previous in-progress run. You can also start CI manually from the Actions tab.
 
+CI skips the three native builds for PRs that only change files under `docs/`, the README, contribution guide, agent instructions or PR template. Code and workflow changes, pushes to `main`, tags and manual runs always run the full checks. Each platform caches Rust dependencies between runs, except on tags.
+
 Keep each pull request focused. Explain the user-visible effect, list the checks you ran and identify any untested platforms. Include a cropped screenshot for visual changes. When changing the configuration format, update the [reference](docs/architecture.md#configuration-and-storage) and check that older settings still load.
 
 ## Merge a pull request
 
-The maintainer can merge without a second reviewer. Resolve open review threads and wait for the Linux, macOS and Windows checks to pass. Update the branch if there are conflicts. Use a descriptive PR title because it becomes the squash commit title.
+Anyone can open a PR. Only people with write access can merge it or enable auto-merge for that PR. No approving review is required.
 
-Choose **Squash and merge** or enable auto-merge on the individual PR. GitHub deletes the merged branch in this repository. Switch back to `main` locally and run `git pull --ff-only`.
+Resolve open review threads and any merge conflicts, then wait for the Linux, macOS and Windows checks to pass. Repository administrators can bypass the [branch rules](https://github.com/yilong-musk/statwisp/rules/29702193) only when merging a PR.
 
-The [branch rules](https://github.com/yilong-musk/statwisp/rules) block direct pushes, force pushes and deletion of `main`. When renaming a CI job or changing a runner label, update the required check names in the ruleset as part of the change.
+Choose **Squash and merge** or **Rebase and merge**. For a squash merge, GitHub defaults to the PR title and description for the commit message. To merge automatically once the requirements are met, select **Enable auto-merge** on the PR while checks are pending.
+
+GitHub deletes the merged branch in this repository. Switch back to `main` locally and run `git pull --ff-only`.
+
+The branch rules block direct pushes, force pushes and deletion of `main`. When renaming a CI job or changing a runner label, update the required check names in the ruleset as part of the change.
