@@ -114,6 +114,8 @@ enum Command {
     SetVisibility(Surface, bool),
     #[cfg(target_os = "macos")]
     MenuBarClick,
+    #[cfg(target_os = "macos")]
+    ToggleCompact,
     TogglePause,
     ToggleOverlay,
     Close,
@@ -354,7 +356,7 @@ impl Desktop {
                         .view
                         .matches_metrics(&view, &self.runtime.settings().draft().metrics)))
         {
-            native.window.request_redraw();
+            native.request_redraw();
         }
         self.view = view;
     }
@@ -447,6 +449,25 @@ impl Desktop {
                     self.command(el, Command::ToggleOverlay);
                 }
                 return;
+            }
+            #[cfg(target_os = "macos")]
+            Command::ToggleCompact => {
+                let active = self.runtime.settings();
+                let mut draft = active.draft().clone();
+                draft.macos.compact_menu_bar = !draft.macos.compact_menu_bar;
+                match draft.save(&self.path, active) {
+                    Ok(settings) => {
+                        if let Some(editor) = &mut self.editor {
+                            editor.draft.macos.compact_menu_bar = draft.macos.compact_menu_bar;
+                            editor.update_dirty(&settings);
+                        }
+                        self.runtime.configure(settings);
+                    }
+                    Err(error) => {
+                        self.error = Some(error);
+                        self.show(el, Page::Settings);
+                    }
+                }
             }
             #[cfg(target_os = "windows")]
             Command::SetVisibility(surface, enabled) => {
@@ -623,6 +644,9 @@ impl ApplicationHandler<Event> for Desktop {
         {
             match event {
                 WindowEvent::RedrawRequested => native.draw(|f| menu.draw(f, p)),
+                // AppKit can queue the initial focus loss before the popup becomes key.
+                #[cfg(target_os = "macos")]
+                WindowEvent::Focused(false) if native.window.has_focus() => {}
                 WindowEvent::Focused(false) | WindowEvent::CloseRequested => self.menu = None,
                 WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                     match event.logical_key {

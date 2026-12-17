@@ -5,7 +5,7 @@ use std::error::Error;
 
 use statwisp::{runtime::Runtime, settings::Metric, view::View};
 use tray_icon::{
-    Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
+    TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
@@ -16,6 +16,8 @@ pub(super) fn install_handlers(proxy: &Proxy) {
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         let command = match event.id.0.as_str() {
             "overlay" => Command::ToggleOverlay,
+            #[cfg(target_os = "macos")]
+            "compact" => Command::ToggleCompact,
             "restore" => Command::Restore,
             "pause" => Command::TogglePause,
             "metrics" => Command::Metrics,
@@ -75,6 +77,8 @@ pub(super) struct Tray {
     pause: MenuItem,
     #[cfg(target_os = "macos")]
     menu_bar: menu_bar::MenuBar,
+    #[cfg(target_os = "macos")]
+    compact: tray_icon::menu::CheckMenuItem,
     overlay_label: &'static str,
     paused: bool,
     last: Option<View>,
@@ -88,6 +92,14 @@ impl Tray {
         let traffic = MenuItem::new("Starting", false, None);
         let overlay = MenuItem::with_id("overlay", "Show overlay", true, None);
         let pause = MenuItem::with_id("pause", "Pause sampling", true, None);
+        #[cfg(target_os = "macos")]
+        let compact = tray_icon::menu::CheckMenuItem::with_id(
+            "compact",
+            "Compact menu bar",
+            true,
+            false,
+            None,
+        );
         let menu = Menu::with_items(&[
             &summary,
             &graphics,
@@ -95,6 +107,8 @@ impl Tray {
             &traffic,
             &PredefinedMenuItem::separator(),
             &overlay,
+            #[cfg(target_os = "macos")]
+            &compact,
             &MenuItem::with_id("restore", "Restore interaction", true, None),
             &pause,
             #[cfg(target_os = "macos")]
@@ -103,9 +117,10 @@ impl Tray {
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("quit", "Quit", true, None),
         ])?;
-        let native = TrayIconBuilder::new()
-            .with_id("StatWisp")
-            .with_icon(icon(None))
+        let builder = TrayIconBuilder::new().with_id("StatWisp");
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_icon(icon(None));
+        let native = builder
             .with_menu_on_right_click(!cfg!(target_os = "windows"))
             .with_menu(Box::new(menu))
             .with_tooltip("StatWisp")
@@ -120,6 +135,8 @@ impl Tray {
             pause,
             #[cfg(target_os = "macos")]
             menu_bar: menu_bar::MenuBar::default(),
+            #[cfg(target_os = "macos")]
+            compact,
             overlay_label: "Show overlay",
             paused: false,
             last: None,
@@ -153,7 +170,13 @@ impl Tray {
             });
         }
         #[cfg(target_os = "macos")]
-        self.menu_bar.update(&self.native, runtime, view.level)?;
+        {
+            let compact = runtime.settings().draft().macos.compact_menu_bar;
+            if self.compact.is_checked() != compact {
+                self.compact.set_checked(compact);
+            }
+            self.menu_bar.update(&self.native, runtime, view.level)?;
+        }
         let last = self.last.as_ref();
         if last == Some(view) {
             return Ok(());
@@ -193,7 +216,8 @@ impl Tray {
     }
 }
 
-fn icon(level: Option<u8>) -> Icon {
+#[cfg(not(target_os = "macos"))]
+fn icon(level: Option<u8>) -> tray_icon::Icon {
     let mut pixels = Vec::with_capacity(32 * 32 * 4);
     for y in 0..32_i32 {
         for x in 0..32_i32 {
@@ -217,7 +241,7 @@ fn icon(level: Option<u8>) -> Icon {
             pixels.extend_from_slice(&color);
         }
     }
-    Icon::from_rgba(pixels, 32, 32).expect("32 by 32 RGBA icon")
+    tray_icon::Icon::from_rgba(pixels, 32, 32).expect("32 by 32 RGBA icon")
 }
 
 #[cfg(target_os = "macos")]

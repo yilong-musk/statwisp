@@ -97,6 +97,10 @@ impl Editor {
                 }
             }
         }
+        self.update_dirty(active);
+    }
+
+    pub fn update_dirty(&mut self, active: &Settings) {
         self.dirty = &self.draft != active.draft();
         self.notice = if self.dirty { "Unsaved changes" } else { "" };
     }

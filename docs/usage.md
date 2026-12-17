@@ -37,11 +37,15 @@ The menu bar shows the selected metrics in order. Neighboring download and uploa
 
 Click the readings to show or hide the overlay. Hover for all eight values. Right-click to pause, restore interaction, open **Metrics…** or change settings.
 
+Choose **Compact menu bar** from the menu bar item or the overlay’s right-click menu to switch between readings and a CPU icon. This shortcut saves immediately and keeps unrelated Settings edits pending. Each bright bar represents up to 20% CPU usage. A dash means the reading is unavailable. Click the icon to open the menu and turn **Compact menu bar** off to restore the readings.
+
+<img src="images/macos-menu.png" width="180" alt="Mac overlay menu with the Compact menu bar switch">
+
 If macOS hides the full item, StatWisp tries a narrower layout with two readings per column. The arrows show download and upload. **C**, **M**, **G**, **S**, **R** and **W** stand for CPU, RAM, GPU, shared memory, disk reads and disk writes. The full layout returns on a display or metric selection change if space permits. If the menu bar is still crowded, activate StatWisp from the Dock and choose **StatWisp → Metrics…** to select fewer readings.
 
 Press **⌘,** while StatWisp is active or use **Settings…** in the menu bar. The following options default to off. Choose **Save** and **Back** to apply them to the monitor.
 
-- **Compact menu bar** replaces all columns with one CPU icon. Click it to open the menu.
+- **Compact menu bar** sets the same CPU icon preference when you save the draft.
 - **Show overlay on all Spaces** keeps the monitor visible across regular desktops. Settings stays on one desktop. Full-screen apps can cover the monitor.
 - **Click-through** sends clicks to the app underneath. Activate StatWisp from the Dock and choose **StatWisp → Restore Interaction** to move the monitor again. Turn off **Click-through** and save for a permanent change.
 

@@ -7,7 +7,7 @@ The targets advance together. A platform can offer a different presentation when
 | Capability | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | Status surface | Taskbar readings and a notification area icon with CPU gauge, tooltip and menu | Menu bar meters, automatic narrow layout, optional CPU icon and native menu | D-Bus StatusNotifierItem icon and menu where a host exists |
-| Exact measurements | Selected readings in the taskbar and all eight in the tray menu | Title for CPU, menu for details | Menu, plus tooltip if the host displays it |
+| Exact measurements | Selected readings in the taskbar and all eight in the tray menu | Selected readings in the menu bar and all eight in the tooltip and menu | Menu, plus tooltip if the host displays it |
 | Floating panel | Borderless window, monitor-aware placement | Borderless window with native scaling | X11 placement where honored. Wayland compositor controls placement |
 | Topmost mode | Request always-on-top | Request elevated window level and check Spaces behavior | Window-manager request on X11. Omit where unavailable on Wayland |
 | Click-through | Disabled | AppKit with a menu bar item | X11 with Shape 1.1 and a tray. Disabled on Wayland |

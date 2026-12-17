@@ -14,6 +14,8 @@ use winit::{
 pub(super) struct Native {
     pub window: Rc<Window>,
     pub renderer: Renderer,
+    #[cfg(target_os = "macos")]
+    occluded: bool,
     hits: Vec<(Rect, Command)>,
     cursor: PhysicalPosition<f64>,
     pressed: Option<Command>,
@@ -65,11 +67,21 @@ impl Native {
         Ok(Self {
             window,
             renderer,
+            #[cfg(target_os = "macos")]
+            occluded: false,
             hits: Vec::new(),
             cursor: PhysicalPosition::new(-1., -1.),
             pressed: None,
             hover: None,
         })
+    }
+
+    pub fn request_redraw(&self) {
+        #[cfg(target_os = "macos")]
+        if self.occluded {
+            return;
+        }
+        self.window.request_redraw();
     }
 
     pub fn draw(&mut self, layout: impl FnOnce(&mut Frame)) {
@@ -99,6 +111,13 @@ impl Native {
 
     pub fn input(&mut self, event: WindowEvent) -> Option<Command> {
         match event {
+            #[cfg(target_os = "macos")]
+            WindowEvent::Occluded(occluded) => {
+                self.occluded = occluded;
+                if !occluded {
+                    self.window.request_redraw();
+                }
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.window.request_redraw()
             }
