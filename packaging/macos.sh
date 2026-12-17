@@ -12,7 +12,7 @@ trap 'rm -rf "$stage"' EXIT
 
 cargo build --release --locked --bin statwisp --target-dir target
 binary=target/release/statwisp
-lipo -verify_arch "$arch" "$binary"
+lipo "$binary" -verify_arch "$arch"
 app="$stage/image/StatWisp.app"
 contents="$app/Contents"
 resources="$contents/Resources"
