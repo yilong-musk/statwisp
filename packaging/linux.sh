@@ -22,7 +22,9 @@ desktop-file-validate "$root/usr/share/applications/statwisp.desktop"
 tar -C "$stage" -czf "$stage/$name.tar.gz" "$name"
 mkdir "$stage/portable"
 tar -C "$stage/portable" -xzf "$stage/$name.tar.gz"
-"$stage/portable/$name/usr/bin/statwisp" --help
+portable="$stage/portable/$name/usr/bin/statwisp"
+"$portable" --help
+[[ $("$portable" --version) == "StatWisp $version" ]]
 
 mkdir "$root/DEBIAN" "$stage/debian"
 touch "$stage/debian/control"
@@ -42,5 +44,5 @@ CONTROL
 dpkg-deb --root-owner-group --build "$root" "$stage/$name.deb"
 dpkg-deb --info "$stage/$name.deb"
 dpkg-deb --extract "$stage/$name.deb" "$stage/installed"
-"$stage/installed/usr/bin/statwisp" --help
+cmp "$portable" "$stage/installed/usr/bin/statwisp"
 mv "$stage/$name.tar.gz" "$stage/$name.deb" "$output/"

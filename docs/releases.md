@@ -6,9 +6,9 @@ The [Release workflow](../.github/workflows/release.yml) builds five native pack
 
 | Target | Downloads | Verification on the native runner |
 | --- | --- | --- |
-| Windows x64 | Per-user installer and portable ZIP | Extract the ZIP, install to a temporary directory, run both executables with `--help`, then uninstall |
-| macOS Apple silicon | DMG | Check the architecture, verify the disk image, mount it read-only, verify the app signature and run the bundled executable with `--help` |
-| Ubuntu 24.04 x86-64 | DEB and tar.gz | Validate the desktop entry, extract both packages, install and purge the DEB, and run the packaged binaries with `--help` |
+| Windows x64 | Per-user installer and portable ZIP | Extract the ZIP, install to a temporary directory, check help and the exact version in both executables, then uninstall |
+| macOS Apple silicon | DMG | Check the architecture, verify the disk image, mount it read-only, verify the app signature and check help and the exact version inside the mounted DMG |
+| Ubuntu 24.04 x86-64 | DEB and tar.gz | Compare the extracted binaries, validate the desktop entry and version, install the DEB, run the [desktop recovery test](delivery.md#linux-status-host-test) against the installed executable, then purge it |
 
 Each rehearsal and draft checks the locked dependency graph against RustSec with cargo-deny. Vulnerabilities, unsound dependencies and yanked versions block the run. Review the audit job for unmaintained dependencies, which produce warnings.
 
@@ -20,7 +20,7 @@ On Ubuntu, install the DEB with `sudo apt install ./StatWisp-<version>-linux-x86
 
 1. Update `workspace.package.version` in [Cargo.toml](../Cargo.toml) in a PR. Use three numeric components, optionally followed by `-alpha.N`, `-beta.N` or `-rc.N`. For example, `0.1.0-beta.1` becomes the pre-release `v0.1.0-beta.1`. Run `cargo check --workspace`, review the workspace version changes in `Cargo.lock` and commit both files. Debian uses `~` before the pre-release suffix to preserve upgrade order. Use pre-release numbers from 1 to 255. On macOS, the short version stays numeric and the build version distinguishes previews with a stage suffix such as `0.1.0a1`, `0.1.0b1` or `0.1.0fc1`.
 2. To rehearse, run **Actions → Release → Run workflow** with draft creation unchecked. Select the candidate branch. PRs changing the release workflow or packaging files also rehearse automatically. The combined **StatWisp** artifact contains five packages and `SHA256SUMS` for 14 days. A rehearsal has no release permissions.
-3. Check the [desktop behavior](platforms.md) and [resource measurements](delivery.md#resource-measurement) on clean systems. Test launch, configuration retention on upgrade and removal. The automated startup checks exit before opening a desktop window.
+3. Check the [desktop behavior](platforms.md) and [resource measurements](delivery.md#resource-measurement) on clean systems. Test launch, configuration retention on upgrade and removal. Linux uses a simulated tray and Xvfb. The Windows and macOS checks exit before opening a desktop window.
 4. Merge the candidate and wait for the **CI** push run on that exact `main` commit to pass on all three platforms.
 
 ## Create and publish
