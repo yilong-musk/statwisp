@@ -66,10 +66,13 @@ async fn item(menu: &Proxy<'_>, prefix: &str) -> Result<i32> {
     }
 }
 
+fn click_event(id: i32) -> (i32, &'static str, Value<'static>, u32) {
+    (id, "clicked", Value::from(0), 0)
+}
+
 async fn click(menu: &Proxy<'_>, label: &str) -> Result<()> {
-    let id = item(menu, label).await?;
-    menu.call::<_, _, ()>("Event", &(id, "clicked", Value::from(0), 0u32))
-        .await?;
+    let event = click_event(item(menu, label).await?);
+    menu.call::<_, _, ()>("Event", &event).await?;
     Ok(())
 }
 
@@ -211,7 +214,9 @@ fn status_host_recovery() -> Result<()> {
             let menu = Proxy::new(&bus, name, "/MenuBar", "com.canonical.dbusmenu").await?;
             click(&menu, "Hide overlay").await?;
             item(&menu, "Show overlay").await?;
-            click(&menu, "Quit").await?;
+            // Quit can close the bus before the reply. Verify the process exit below.
+            let quit = click_event(item(&menu, "Quit").await?);
+            menu.call_noreply("Event", &quit).await?;
             let start = Instant::now();
             while app.try_wait()?.is_none() {
                 if start.elapsed() >= TIMEOUT {
