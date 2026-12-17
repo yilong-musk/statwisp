@@ -13,7 +13,7 @@ The probe and desktop prototype share one measurement path. The desktop choices 
 | Desktop lifecycle | `winit` event loop with typed user events and explicit quit | In use |
 | Tray and native menus | `tray-icon` with its menu API, Linux KSNI backend | In use |
 | Windows taskbar | Win32 child window, `winsafe` for geometry and positioning, `uiautomation` for button bounds | In use |
-| Session recovery | Standard file lock and native filesystem events through `notify` | In use |
+| Session recovery | Standard file lock with a Windows named event or native filesystem events through `notify` elsewhere | In use |
 | Window placement | Disposable JSON state through `serde_json` | Where supported |
 | Overlay and settings editor | Shared Rust layout with GDI, AppKit and Cairo renderers | In use |
 

@@ -14,7 +14,7 @@ On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows t
 
 The [Windows taskbar observer](../crates/statwisp/src/desktop/taskbar/shell.rs) checks shell geometry and full-screen coverage every second, or every three seconds while paused. It coalesces UI Automation structure changes and scans button bounds when the layout changes. A ten-second rescan catches missed notifications. If the subscription fails, the observer scans on each check.
 
-Windows uses a GDI memory bitmap per repaint, with fonts and brushes cached for the lifetime of each window. The taskbar window enables color-key transparency after joining the shell. Hiding the last window drops its drawing resources immediately. The status icon and sampler can run alone.
+Each Windows renderer retains one GDI bitmap, the previous drawing commands, fonts and brushes. With a stable layout it repaints only changed rectangles, including any overlapping layers. A size, scale or layout change triggers a full repaint. Every paint request still copies the complete bitmap to the window so exposed areas are restored. The taskbar window enables color-key transparency after joining the shell. Hiding the last window drops its drawing resources immediately. The status icon and sampler can run alone.
 
 ## Ownership and dependency direction
 
@@ -114,7 +114,7 @@ Save validates the draft, checks existing values against the active settings and
 
 ## Session and window recovery
 
-Before starting the worker, the [instance guard](../crates/statwisp/src/desktop/instance.rs) locks a file in a per-user directory keyed by desktop session and display variables. It prefers the runtime directory and falls back to local application data. A second launch creates a restore marker and exits. A native filesystem watcher consumes the marker and forwards the same restore command as the tray. The marker carries no payload. The operating system releases the lock on process exit.
+Before starting the worker, the [instance guard](../crates/statwisp/src/desktop/instance.rs) locks a file in a per-user directory keyed by desktop session and display variables. It prefers the runtime directory and falls back to local application data. A second launch creates a restore marker and signals a session-local event on Windows. The first process waits for that event on Windows or a filesystem notification on other platforms. It consumes the marker before forwarding the same restore command as the tray. The marker carries no payload. The operating system releases the lock on process exit.
 
 The [placement store](../crates/statwisp/src/desktop/placement.rs) keeps logical offsets from the display origin and a monitor name in `statwisp/placement.json` under the user state directory, falling back to local application data. Linux normally uses `~/.local/state/statwisp/placement.json`. The monitor saves on hide, page changes and normal exit. Missing or invalid state falls back to a centered window. A missing display falls back to the primary display. The settings window can move inward to fit while retaining the original monitor position. Wayland skips positioning.
 

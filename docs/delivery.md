@@ -109,6 +109,21 @@ The previous driver library accounted for 12.3 MiB of private resident pages. Al
 
 Shared pages still account for about 49 MiB of the tray working set, which exceeds the 40 MiB review threshold. CPU time averaged 0.052% and 0.104% of one core in the two tray runs and 1.46% and 1.25% with both windows. Windows CPU time resolution and varying host load limit comparisons over these short runs.
 
+#### Windows redraw and idle checks
+
+On 2026-12-17, the same Windows host ran x64 GNU release builds before and after retaining the GDI bitmap and replacing the Windows filesystem watcher with a named event. The default layout ran sequentially with ten seconds of warm-up and 45 seconds of sampling at one-second intervals. Host CPU averaged 28% and 27%. The overlay comparison ran both versions concurrently in separate sessions on the same desktop for 45 seconds after relaunching each hidden instance and resuming sampling.
+
+| Active layout | Average CPU, one core | Process Mcycles/s | Main thread Mcycles/s | Median private commit |
+| --- | ---: | ---: | ---: | ---: |
+| Overlay, taskbar and tray, before | 0.764% | 22.14 | 9.63 | 7.56 MiB |
+| Overlay, taskbar and tray, after | 0.521% | 15.79 | 6.21 | 6.82 MiB |
+| Overlay and tray, before | 0.486% | 9.54 | 6.43 | 5.45 MiB |
+| Overlay and tray, after | 0.278% | 7.70 | 4.84 | 5.48 MiB |
+
+In a paired 15-second check with only the tray visible and sampling paused, process cycles fell from 273,000 to 5,800 per second. CPU time rounded to zero for both. With both windows visible and paused, process cycles rose from 7.28 to 15.23 million per second in separate 15-second checks. The second overlapped compilation and host CPU rose from 25% to 59%. Both the sampler and the new restore thread recorded zero cycles in that run. Shell activity remains variable. Repeat the [idle protocol](#resource-measurement) before drawing conclusions about sustained resource use.
+
+A diagnostic build replayed five fixed reading changes in medium Classic and small Graphite at 96 DPI. All 20 overlay and taskbar captures matched forced full repaints byte for byte, including shorter numbers, unit changes and a missing GPU reading.
+
 ![Live StatWisp panel captured on Windows](images/windows-overlay.png)
 
 The following checks on 2026-12-16 covered the earlier desktop renderer on Windows 10.0.26300.9974 at 1920 × 1080 and 96 DPI. Rust 1.100.1 and MinGW linked the x64 GNU executable in WSL.

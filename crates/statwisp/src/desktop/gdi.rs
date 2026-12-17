@@ -8,11 +8,51 @@ use winit::{
     window::Window,
 };
 use winsafe::{
-    COLORREF, HBRUSH, HFONT, HWND, LOGFONT, POINT, RECT, SIZE, co, guard::DeleteObjectGuard,
+    COLORREF, HBITMAP, HBRUSH, HFONT, HRGN, HWND, LOGFONT, POINT, RECT, SIZE, co,
+    guard::DeleteObjectGuard,
 };
+
+struct BackBuffer {
+    bitmap: DeleteObjectGuard<HBITMAP>,
+    size: SIZE,
+    scale: f64,
+    paint: Vec<Paint>,
+}
+
+impl BackBuffer {
+    fn damage(
+        &self,
+        next: &[Paint],
+        pixels: impl Fn(Rect) -> RECT,
+    ) -> winsafe::SysResult<Option<DeleteObjectGuard<HRGN>>> {
+        if self.paint.len() != next.len() {
+            return Ok(None);
+        }
+        let region = HRGN::CreateRectRgn(RECT::default())?;
+        for (old, new) in self.paint.iter().zip(next) {
+            if old == new {
+                continue;
+            }
+            if bounds(old) != bounds(new) {
+                return Ok(None);
+            }
+            // Replay all layers inside each changed rectangle, including the background.
+            let area = HRGN::CreateRectRgn(pixels(bounds(new)))?;
+            region.CombineRgn(&region, &area, co::RGN::OR)?;
+        }
+        Ok(Some(region))
+    }
+}
+
+fn bounds(op: &Paint) -> Rect {
+    match op {
+        Paint::Fill(r, _) | Paint::Text(r, ..) => *r,
+    }
+}
 
 pub(super) struct Renderer {
     pub hwnd: HWND,
+    previous: Option<BackBuffer>,
     strip: bool,
     fonts: HashMap<i32, DeleteObjectGuard<HFONT>>,
     brushes: HashMap<u32, DeleteObjectGuard<HBRUSH>>,
@@ -48,6 +88,7 @@ impl Renderer {
         }
         Ok(Self {
             hwnd,
+            previous: None,
             strip: options.strip,
             fonts: HashMap::new(),
             brushes: HashMap::new(),
@@ -80,12 +121,30 @@ impl Renderer {
         };
         let target = self.hwnd.GetDC()?;
         let dc = target.CreateCompatibleDC()?;
-        let (w, h) = (size.width as i32, size.height as i32);
-        let bitmap = target.CreateCompatibleBitmap(w, h)?;
-        let _selected = dc.SelectObject(&*bitmap)?;
+        let size = SIZE::with(size.width as i32, size.height as i32);
+        let mut buffer = match self.previous.take() {
+            Some(b) if b.size == size && b.scale == scale => b,
+            _ => BackBuffer {
+                bitmap: target.CreateCompatibleBitmap(size.cx, size.cy)?,
+                size,
+                scale,
+                paint: Vec::new(),
+            },
+        };
+        let selected = dc.SelectObject(&*buffer.bitmap)?;
         dc.SetBkMode(co::BKMODE::TRANSPARENT)?;
-        for op in paint {
-            match op {
+        let damage = buffer.damage(&paint, rect)?;
+        if let Some(region) = &damage {
+            dc.SelectClipRgn(region)?;
+        }
+        for op in &paint {
+            if damage
+                .as_ref()
+                .is_some_and(|r| !r.RectInRegion(rect(bounds(op))))
+            {
+                continue;
+            }
+            match *op {
                 Paint::Fill(r, rgb) => {
                     if let std::collections::hash_map::Entry::Vacant(entry) =
                         self.brushes.entry(rgb)
@@ -94,11 +153,11 @@ impl Renderer {
                     }
                     dc.FillRect(rect(r), &self.brushes[&rgb])?;
                 }
-                Paint::Text(r, text, size, rgb, center) if !text.is_empty() => {
+                Paint::Text(r, ref text, size, rgb, center) if !text.is_empty() => {
                     let mut area = rect(r);
                     let height = px(size);
                     let first = dc.SelectObject(self.font(height)?)?;
-                    let width = dc.GetTextExtentPoint32(&text)?.cx;
+                    let width = dc.GetTextExtentPoint32(text)?.cx;
                     let limit = area.right - area.left;
                     let _fit = if width > limit {
                         drop(first);
@@ -109,7 +168,7 @@ impl Renderer {
                     dc.SetTextColor(color(rgb))?;
                     let align = if center { co::DT::CENTER } else { co::DT::LEFT };
                     dc.DrawText(
-                        &text,
+                        text,
                         &mut area,
                         align
                             | co::DT::VCENTER
@@ -121,13 +180,10 @@ impl Renderer {
                 _ => {}
             }
         }
-        target.BitBlt(
-            POINT::new(),
-            SIZE::with(w, h),
-            &dc,
-            POINT::new(),
-            co::ROP::SRCCOPY,
-        )?;
+        target.BitBlt(POINT::new(), size, &dc, POINT::new(), co::ROP::SRCCOPY)?;
+        drop(selected);
+        buffer.paint = paint;
+        self.previous = Some(buffer);
         Ok(())
     }
 }
