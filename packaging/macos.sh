@@ -4,6 +4,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(cargo pkgid --locked -p statwisp)
 version=${version##*#}
+build=${version%%-*}
+if [[ $version == *-* ]]; then
+    case $version in
+        *-alpha.*) stage_code=a ;;
+        *-beta.*) stage_code=b ;;
+        *-rc.*) stage_code="fc" ;;
+        *) echo "Unsupported pre-release version: $version" >&2; exit 1 ;;
+    esac
+    sequence=${version##*.}
+    if ! [[ $sequence =~ ^[1-9][0-9]{0,2}$ ]] || (( sequence > 255 )); then
+        echo "Apple pre-release numbers must be between 1 and 255" >&2
+        exit 1
+    fi
+    build="$build$stage_code$sequence"
+fi
 arch=$(uname -m)
 output="$PWD/target/dist"
 mkdir -p "$output"
@@ -36,7 +51,7 @@ plutil -insert CFBundleExecutable -string StatWisp "$plist"
 plutil -insert CFBundleIconFile -string StatWisp.icns "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
 plutil -insert CFBundleShortVersionString -string "${version%%-*}" "$plist"
-plutil -insert CFBundleVersion -string "${version%%-*}" "$plist"
+plutil -insert CFBundleVersion -string "$build" "$plist"
 plutil -insert LSApplicationCategoryType -string public.app-category.utilities "$plist"
 plutil -insert NSHighResolutionCapable -bool true "$plist"
 plutil -lint "$plist"

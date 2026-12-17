@@ -22,6 +22,8 @@ def version():
     number = r"(?:0|[1-9][0-9]*)"
     pattern = rf"{number}\.{number}\.{number}(?:-(?:alpha|beta|rc)\.{number})?"
     require(re.fullmatch(pattern, value), f"Unsupported release version: {value}")
+    if "-" in value:
+        require(1 <= int(value.rsplit(".", 1)[1]) <= 255, "Apple pre-release numbers must be between 1 and 255")
     return value
 
 
