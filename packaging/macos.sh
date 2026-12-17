@@ -35,8 +35,8 @@ plutil -insert CFBundleName -string StatWisp "$plist"
 plutil -insert CFBundleExecutable -string StatWisp "$plist"
 plutil -insert CFBundleIconFile -string StatWisp.icns "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
-plutil -insert CFBundleShortVersionString -string "$version" "$plist"
-plutil -insert CFBundleVersion -string "$version" "$plist"
+plutil -insert CFBundleShortVersionString -string "${version%%-*}" "$plist"
+plutil -insert CFBundleVersion -string "${version%%-*}" "$plist"
 plutil -insert LSApplicationCategoryType -string public.app-category.utilities "$plist"
 plutil -insert NSHighResolutionCapable -bool true "$plist"
 plutil -lint "$plist"
@@ -45,9 +45,17 @@ codesign --force --sign - "$app"
 codesign --verify --strict --verbose "$app"
 "$contents/MacOS/StatWisp" --help
 ln -s /Applications "$stage/image/Applications"
-dmg="StatWisp-$version-beta-$arch.dmg"
+dmg="StatWisp-$version-macos-$arch.dmg"
 hdiutil create -quiet -volname StatWisp -srcfolder "$stage/image" -format UDZO "$stage/$dmg"
 hdiutil verify -quiet "$stage/$dmg"
+(
+    mount="$stage/mounted"
+    mkdir "$mount"
+    hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" "$stage/$dmg"
+    trap 'hdiutil detach -quiet "$mount"' EXIT
+    codesign --verify --strict "$mount/StatWisp.app"
+    "$mount/StatWisp.app/Contents/MacOS/StatWisp" --help
+)
 
 if [[ -e "$output/StatWisp.app" ]]; then
     mv "$output/StatWisp.app" "$stage/previous.app"
