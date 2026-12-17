@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use statwisp_core::{Counters, DeviceCounters, Snapshot, rates};
+use statwisp_core::{DeviceCounters, Snapshot, rates};
 #[cfg(not(target_os = "macos"))]
 use sysinfo::{DiskRefreshKind, Disks};
 use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, Networks, System};
@@ -190,7 +190,7 @@ impl Sampler {
                     let id = volume.mount_point().as_os_str().to_owned();
                     self.current.disk.insert(
                         id,
-                        Counters {
+                        statwisp_core::Counters {
                             input: usage.total_read_bytes,
                             output: usage.total_written_bytes,
                         },
