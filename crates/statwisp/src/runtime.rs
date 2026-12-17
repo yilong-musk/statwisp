@@ -10,7 +10,10 @@ use std::{
 
 use statwisp_core::Snapshot;
 
-use crate::{Sampler, settings::Settings};
+use crate::{
+    Sampler, Sources,
+    settings::{Metric, Settings},
+};
 
 #[derive(Debug)]
 pub enum Reading {
@@ -57,6 +60,8 @@ pub struct Runtime {
     reading: Reading,
     generation: u64,
     latest: Arc<Latest>,
+    tray: bool,
+    sources: Arc<Mutex<Sources>>,
     control: Sender<Control>,
     worker: Option<JoinHandle<()>>,
 }
@@ -66,14 +71,18 @@ impl Runtime {
         let (control, receiver) = mpsc::channel();
         let latest = Arc::new(Latest::default());
         let slot = latest.clone();
+        let sources = Arc::new(Mutex::new(Sources::for_metrics(&settings.draft().metrics)));
+        let selection = sources.clone();
         let worker = thread::Builder::new()
             .name("statwisp-sampler".into())
-            .spawn(move || collect(receiver, slot, wake))?;
+            .spawn(move || collect(receiver, slot, selection, wake))?;
         let mut runtime = Self {
             settings,
             reading: Reading::Waiting,
             generation: 0,
             latest,
+            tray: false,
+            sources,
             control,
             worker: Some(worker),
         };
@@ -102,9 +111,27 @@ impl Runtime {
         }
     }
 
+    pub fn set_tray_available(&mut self, available: bool) {
+        if self.tray != available {
+            self.tray = available;
+            self.update_sources();
+        }
+    }
+
+    fn update_sources(&self) {
+        // Tray details show every metric, including those hidden on the overlay.
+        let metrics = if self.tray {
+            &Metric::ALL[..]
+        } else {
+            &self.settings.draft().metrics
+        };
+        *self.sources.lock().expect("sources poisoned") = Sources::for_metrics(metrics);
+    }
+
     pub fn configure(&mut self, settings: Settings) {
         let sampling_changed = self.settings.draft().sampling != settings.draft().sampling;
         self.settings = settings;
+        self.update_sources();
         if sampling_changed && !self.paused() {
             self.restart();
         }
@@ -167,7 +194,12 @@ impl Drop for Runtime {
     }
 }
 
-fn collect(receiver: Receiver<Control>, slot: Arc<Latest>, wake: impl Fn() -> bool) {
+fn collect(
+    receiver: Receiver<Control>,
+    slot: Arc<Latest>,
+    sources: Arc<Mutex<Sources>>,
+    wake: impl Fn() -> bool,
+) {
     let mut command = receiver.recv();
     while let Ok(control) = command {
         let (generation, settings) = match control {
@@ -181,9 +213,10 @@ fn collect(receiver: Receiver<Control>, slot: Arc<Latest>, wake: impl Fn() -> bo
         let mut sampler = Sampler::new();
         let mut deadline = Instant::now();
         command = loop {
+            let selection = *sources.lock().expect("sources poisoned");
             let sample = sampler
                 .as_mut()
-                .map(|s| s.sample(&settings))
+                .map(|s| s.sample_for(&settings, selection))
                 .map_err(|e| e.clone());
             if !slot.publish(Update { generation, sample }, &wake) {
                 return;

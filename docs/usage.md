@@ -1,6 +1,6 @@
 # Using StatWisp
 
-[Build and run StatWisp](../README.md#run-from-source) before following this guide.
+[Build and run StatWisp](../README.md#run-from-source) before following this guide. Run `statwisp --version` or `statwisp -V` to print the version without opening the desktop app.
 
 Drag the header to move the overlay. **Right-click anywhere on the monitor** to pause or resume sampling, open settings, hide the overlay or quit. Select an action with a click or use the arrow keys and Enter. Press Escape or click outside the menu to dismiss it.
 
@@ -23,7 +23,7 @@ Right-click the overlay and choose **Metrics…**. The Windows taskbar widget, W
 
 ![Displayed metrics editor](images/windows-metrics.png)
 
-Changes save immediately and resize the overlay, Windows taskbar widget and macOS menu bar readings while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The tray details always include all readings.
+Changes save immediately and resize the overlay, Windows taskbar widget and macOS menu bar readings while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The tray details always include all readings. Without a tray, removing a metric also stops sampling its source once no other selected metric needs it. When added back, CPU and transfer rates need one full interval to appear.
 
 ## macOS controls
 
@@ -57,7 +57,7 @@ Left-click the readings to temporarily show or hide the overlay. Left-click the 
 
 ![Windows taskbar readings](images/windows-taskbar.png)
 
-The readings occupy free space immediately left of the notification area on the primary horizontal taskbar. StatWisp checks the layout once a second. The strip hides when space runs out, when a full-screen app covers the display or when the taskbar layout cannot be verified. Auto-hide and vertical taskbars are unsupported. The tray menu remains available.
+The readings occupy free space immediately left of the notification area on the primary horizontal taskbar. StatWisp checks the layout every second during sampling and every three seconds while paused. Resuming triggers an immediate check. The strip hides when space runs out, when a full-screen app covers the display or when the taskbar layout cannot be verified. Auto-hide and vertical taskbars are unsupported. The tray menu remains available.
 
 ## Settings
 
@@ -76,7 +76,7 @@ The desktop saves changes to the file you pass in. Keep the original example unc
 - Background opacity defaults to 80% and adjusts in five percentage points. Existing files keep their saved opacity. Sampling intervals adjust in 500 ms steps. Select one or more network interfaces, or choose **All** to clear the filter. The editor includes configured interfaces even when disconnected.
 - On Windows, the **Overlay** switch in the right-click menu also controls startup visibility. Other platforms have **Show overlay at startup** in Settings. **Always on top** requests pinning where supported. Wayland controls stacking.
 - **Save** writes and applies the draft. **Discard** returns to the monitor without applying it. **Reload file** replaces the draft and active settings with a valid external edit. Exact intervals and opacity values can also be set in TOML.
-- If the file contains invalid or conflicting changes, Save leaves it untouched. Correct the file if necessary and reload before editing again. Paused sampling stays paused.
+- If the file has been deleted, Save recreates it from the current draft. If the file contains invalid or conflicting changes, Save leaves it untouched. Correct the file if necessary and reload before editing again. Paused sampling stays paused.
 
 ### Size previews
 

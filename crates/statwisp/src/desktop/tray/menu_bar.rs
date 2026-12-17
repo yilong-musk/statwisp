@@ -86,11 +86,7 @@ impl MenuBar {
             && let Some(old) = &self.strip
             && old.paired == paired
             && old.skin == skin
-            && old.view.status == view.status
-            && draft
-                .metrics
-                .iter()
-                .all(|&metric| old.view.meter(metric) == view.meter(metric))
+            && old.view.matches_metrics(&view, &draft.metrics)
         {
             return Ok(());
         }

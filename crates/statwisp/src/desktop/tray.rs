@@ -113,6 +113,8 @@ pub(super) struct Tray {
     pause: MenuItem,
     #[cfg(target_os = "macos")]
     menu_bar: menu_bar::MenuBar,
+    overlay_label: &'static str,
+    paused: bool,
     last: Option<View>,
 }
 
@@ -156,6 +158,8 @@ impl Tray {
             pause,
             #[cfg(target_os = "macos")]
             menu_bar: menu_bar::MenuBar::default(),
+            overlay_label: "Show overlay",
+            paused: false,
             last: None,
         })
     }
@@ -167,24 +171,25 @@ impl Tray {
         runtime: &Runtime,
         failed: bool,
     ) -> tray_icon::Result<()> {
-        set_label(
-            &self.overlay,
-            if failed {
-                "Overlay failed · Retry"
-            } else if visible {
-                "Hide overlay"
-            } else {
-                "Show overlay"
-            },
-        );
-        set_label(
-            &self.pause,
-            if runtime.paused() {
+        let overlay_label = if failed {
+            "Overlay failed · Retry"
+        } else if visible {
+            "Hide overlay"
+        } else {
+            "Show overlay"
+        };
+        if self.overlay_label != overlay_label {
+            self.overlay.set_text(overlay_label);
+            self.overlay_label = overlay_label;
+        }
+        if self.paused != runtime.paused() {
+            self.paused = runtime.paused();
+            self.pause.set_text(if self.paused {
                 "Resume sampling"
             } else {
                 "Pause sampling"
-            },
-        );
+            });
+        }
         #[cfg(target_os = "macos")]
         self.menu_bar.update(&self.native, runtime, view.level)?;
         if self.last.as_ref() != Some(view) {

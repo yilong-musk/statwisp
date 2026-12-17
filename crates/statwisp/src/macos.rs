@@ -11,11 +11,11 @@ fn counter(value: &CFValue) -> Option<u64> {
     }
 }
 
-pub(super) fn disk_counters() -> DeviceCounters<u64> {
+pub(super) fn disk_counters(disk: &mut DeviceCounters<u64>) {
     let Ok(drivers) = iokit::matching_services("IOBlockStorageDriver") else {
-        return DeviceCounters::new();
+        return;
     };
-    drivers.into_iter().filter_map(disk_counter).collect()
+    disk.extend(drivers.into_iter().filter_map(disk_counter));
 }
 
 fn disk_counter(driver: Service) -> Option<(u64, Counters)> {

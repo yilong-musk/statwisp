@@ -25,7 +25,8 @@ const TITLE: &str = "StatWisp Taskbar";
 
 #[derive(Default)]
 pub(super) struct Taskbar {
-    observer: Option<mpsc::Sender<()>>,
+    observer: Option<mpsc::Sender<bool>>,
+    paused: bool,
     window: Option<Strip>,
     space: Option<Space>,
 }
@@ -43,8 +44,12 @@ impl Taskbar {
         }
     }
 
-    pub fn set_space(&mut self, space: Option<Space>) {
+    pub fn set_space(&mut self, space: Option<Space>) -> bool {
+        if self.space == space && (space.is_none() || self.window.is_some()) {
+            return false;
+        }
         self.space = space;
+        true
     }
 
     pub async fn sync(
@@ -60,9 +65,18 @@ impl Taskbar {
             self.hide(cx);
             return;
         }
+        let paused = matches!(reading, Reading::Paused);
+        if self.paused != paused {
+            self.paused = paused;
+            if let Some(observer) = &self.observer
+                && observer.send(paused).is_err()
+            {
+                self.observer = None;
+            }
+        }
         if self.observer.is_none() {
             self.space = None;
-            match shell::watch(proxy.clone()) {
+            match shell::watch(proxy.clone(), paused) {
                 Ok(observer) => self.observer = Some(observer),
                 Err(error) => eprintln!("Cannot monitor taskbar: {error}"),
             }
@@ -96,7 +110,7 @@ impl Taskbar {
                 return;
             }
             let _ = strip.handle.update(cx, |readings, _, cx| {
-                if readings.view != view
+                if !readings.view.matches_metrics(&view, metrics)
                     || readings.skin != skin
                     || readings.metrics != *metrics
                     || strip.slot != slot

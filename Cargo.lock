@@ -4936,6 +4936,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "smol_str",
  "statwisp-core",
  "sysinfo 0.40.4",
  "tempfile",
