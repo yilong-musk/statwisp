@@ -3,7 +3,7 @@ mod menu_bar;
 
 use std::error::Error;
 
-use statwisp::{runtime::Runtime, view::View};
+use statwisp::{runtime::Runtime, settings::Metric, view::View};
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
@@ -192,32 +192,42 @@ impl Tray {
         }
         #[cfg(target_os = "macos")]
         self.menu_bar.update(&self.native, runtime, view.level)?;
-        if self.last.as_ref() != Some(view) {
+        let last = self.last.as_ref();
+        if last == Some(view) {
+            return Ok(());
+        }
+        let changed =
+            |metrics: &[Metric]| last.is_none_or(|old| !old.matches_metrics(view, metrics));
+        let summary_changed = changed(&[Metric::Cpu, Metric::Ram]);
+        let traffic_changed = changed(&[Metric::Download, Metric::Upload]);
+        let graphics_changed = changed(&[Metric::Gpu, Metric::Vram]);
+        let disk_changed = changed(&[Metric::Read, Metric::Write]);
+        if summary_changed || traffic_changed || cfg!(target_os = "macos") {
             let summary = view.summary();
             let traffic = view.traffic();
-            set_label(&self.summary, &summary);
-            let graphics = view.graphics();
-            let disk = view.disk();
-            set_label(&self.graphics, &graphics);
-            set_label(&self.disk, &disk);
-            set_label(&self.traffic, view.status.unwrap_or(&traffic));
+            if summary_changed {
+                self.summary.set_text(&summary);
+            }
+            if traffic_changed {
+                self.traffic.set_text(view.status.unwrap_or(&traffic));
+            }
             let tooltip = format!("StatWisp · {}\n{summary}\n{traffic}", view.state());
             #[cfg(target_os = "macos")]
-            let tooltip = format!("{tooltip}\n{graphics}\n{disk}");
+            let tooltip = format!("{tooltip}\n{}\n{}", view.graphics(), view.disk());
             self.native.set_tooltip(Some(tooltip))?;
-            #[cfg(not(target_os = "macos"))]
-            if self.last.as_ref().and_then(|v| v.level) != view.level {
-                self.native.set_icon(Some(icon(view.level)))?;
-            }
-            self.last = Some(view.clone());
         }
+        if graphics_changed {
+            self.graphics.set_text(view.graphics());
+        }
+        if disk_changed {
+            self.disk.set_text(view.disk());
+        }
+        #[cfg(not(target_os = "macos"))]
+        if last.and_then(|v| v.level) != view.level {
+            self.native.set_icon(Some(icon(view.level)))?;
+        }
+        self.last = Some(view.clone());
         Ok(())
-    }
-}
-
-fn set_label(item: &MenuItem, text: &str) {
-    if item.text() != text {
-        item.set_text(text);
     }
 }
 

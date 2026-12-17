@@ -117,12 +117,15 @@ impl Panel {
         }
     }
 
-    pub fn readings_unchanged(&self, next: &View) -> bool {
-        if self.page == Page::Monitor {
-            self.view.matches_metrics(next, &self.metrics)
+    pub fn update_readings(&mut self, app: &Desktop, view: View) -> bool {
+        if self.view.status != view.status {
+            self.refresh(app, None, view);
+        } else if self.page == Page::Monitor && !self.view.matches_metrics(&view, &self.metrics) {
+            self.view = view;
         } else {
-            self.view.status == next.status
+            return false;
         }
+        true
     }
 
     pub fn refresh(&mut self, app: &Desktop, page: Option<Page>, view: View) {

@@ -1,4 +1,4 @@
-use std::{ffi::OsStr, time::Instant};
+use std::time::Instant;
 
 use statwisp_core::{Counters, DeviceCounters, Snapshot, rates};
 #[cfg(not(target_os = "macos"))]
@@ -9,6 +9,7 @@ use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, Networks, System};
 mod gpu;
 #[cfg(target_os = "macos")]
 mod macos;
+mod network;
 pub mod runtime;
 pub mod settings;
 pub mod view;
@@ -105,22 +106,12 @@ impl Sampler {
         }
         self.current.cpu = sources.cpu;
         self.current.network.clear();
-        if sources.network
-            && let Some(networks) = &mut self.networks
-        {
-            networks.refresh(true);
-            let selected = settings.interfaces();
-            for (name, data) in networks.iter() {
-                if selected.is_empty() || selected.iter().any(|s| OsStr::new(s) == name) {
-                    self.current.network.insert(
-                        name.clone(),
-                        Counters {
-                            input: data.total_received(),
-                            output: data.total_transmitted(),
-                        },
-                    );
-                }
-            }
+        if sources.network {
+            network::collect(
+                self.networks.as_mut(),
+                settings.interfaces(),
+                &mut self.current.network,
+            );
         }
 
         self.current.disk.clear();
