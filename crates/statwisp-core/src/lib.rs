@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     ffi::OsString,
+    hash::Hash,
     time::{Duration, Instant},
 };
 
@@ -39,11 +40,11 @@ pub struct Counters {
     pub output: u64,
 }
 
-pub type DeviceCounters = HashMap<OsString, Counters>;
+pub type DeviceCounters<K = OsString> = HashMap<K, Counters>;
 
-pub fn rates(
-    previous: &DeviceCounters,
-    current: &DeviceCounters,
+pub fn rates<K: Eq + Hash>(
+    previous: &DeviceCounters<K>,
+    current: &DeviceCounters<K>,
     elapsed: Duration,
 ) -> Option<Rates> {
     if elapsed.is_zero() || current.is_empty() || current.len() != previous.len() {

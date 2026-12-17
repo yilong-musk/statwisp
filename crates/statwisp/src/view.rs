@@ -1,12 +1,13 @@
 use crate::{runtime::Reading, settings::Metric};
+use smol_str::{SmolStr, format_smolstr};
 use statwisp_core::VideoMemory;
 
 pub const SEGMENTS: u8 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meter {
-    pub value: String,
-    pub unit: String,
+    pub value: SmolStr,
+    pub unit: SmolStr,
     pub lit: u8,
 }
 
@@ -14,7 +15,7 @@ impl Meter {
     fn missing() -> Self {
         Self {
             value: "--".into(),
-            unit: String::new(),
+            unit: SmolStr::default(),
             lit: 0,
         }
     }
@@ -105,6 +106,13 @@ impl View {
         self.status.unwrap_or("Live")
     }
 
+    pub fn matches_metrics(&self, next: &Self, metrics: &[Metric]) -> bool {
+        self.status == next.status
+            && metrics
+                .iter()
+                .all(|&metric| self.meter(metric) == next.meter(metric))
+    }
+
     pub fn meter(&self, metric: Metric) -> &Meter {
         match metric {
             Metric::Cpu => &self.cpu,
@@ -144,7 +152,7 @@ fn percent(value: Option<f32>) -> Meter {
         return Meter::missing();
     };
     Meter {
-        value: format!("{n:.0}"),
+        value: format_smolstr!("{n:.0}"),
         unit: "%".into(),
         lit: percentage_segments(n.round()),
     }
@@ -159,13 +167,13 @@ fn video_memory(memory: Option<VideoMemory>, format: Format) -> Meter {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Meter {
             value: match format {
-                Format::Full => format!("{used:.1}"),
-                Format::Compact => format!("{used:.1}G"),
+                Format::Full => format_smolstr!("{used:.1}"),
+                Format::Compact => format_smolstr!("{used:.1}G"),
             },
             unit: if format == Format::Full {
                 "GiB".into()
             } else {
-                String::new()
+                SmolStr::default()
             },
             lit: percentage_segments(memory.percent()),
         };
@@ -173,19 +181,19 @@ fn video_memory(memory: Option<VideoMemory>, format: Format) -> Meter {
     let total = memory.total as f64 / gib;
     let (value, unit) = match format {
         Format::Full => {
-            let total = format!("{total:.1}");
+            let total = format_smolstr!("{total:.1}");
             (
-                format!("{used:.1}"),
-                format!("/ {} GiB", total.trim_end_matches(".0")),
+                format_smolstr!("{used:.1}"),
+                format_smolstr!("/ {} GiB", total.trim_end_matches(".0")),
             )
         }
         Format::Compact => {
-            let short = |n: f64| format!("{n:.1}").trim_end_matches(".0").to_owned();
-            let value = format!("{}/{}G", short(used), short(total));
+            let short = |n: f64| SmolStr::new(format_smolstr!("{n:.1}").trim_end_matches(".0"));
+            let value = format_smolstr!("{}/{}G", short(used), short(total));
             if value.len() <= 7 {
-                (value, String::new())
+                (value, SmolStr::default())
             } else {
-                (format!("{used:.0}/{total:.0}G"), String::new())
+                (format_smolstr!("{used:.0}/{total:.0}G"), SmolStr::default())
             }
         }
     };
@@ -214,7 +222,7 @@ fn rate(value: Option<f64>, format: Format) -> Meter {
     }
 }
 
-fn rate_parts(mut n: f64, format: Format) -> (String, &'static str) {
+fn rate_parts(mut n: f64, format: Format) -> (SmolStr, &'static str) {
     let mut unit = "B/s";
     for next in ["KiB/s", "MiB/s", "GiB/s", "TiB/s", "PiB/s", "EiB/s"] {
         if n < 1024.0 {
@@ -225,16 +233,16 @@ fn rate_parts(mut n: f64, format: Format) -> (String, &'static str) {
     }
     if format == Format::Compact {
         let value = if n >= 100. || unit == "B/s" {
-            format!("{n:.0}")
+            format_smolstr!("{n:.0}")
         } else {
-            format!("{n:.1}").trim_end_matches(".0").to_owned()
+            SmolStr::new(format_smolstr!("{n:.1}").trim_end_matches(".0"))
         };
-        return (format!("{value}{}", &unit[..1]), "");
+        return (format_smolstr!("{value}{}", &unit[..1]), "");
     }
     let value = if unit == "B/s" {
-        format!("{n:.0}")
+        format_smolstr!("{n:.0}")
     } else {
-        format!("{n:.1}")
+        format_smolstr!("{n:.1}")
     };
     (value, unit)
 }

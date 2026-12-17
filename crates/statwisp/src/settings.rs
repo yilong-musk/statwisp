@@ -324,7 +324,7 @@ impl Draft {
             set("sampling", "interfaces", interfaces.into());
         }
         set("taskbar", "visible", self.taskbar.visible.into());
-        if self.macos != active.draft().macos {
+        if source.is_none() || self.macos != active.draft().macos {
             set("macos", "all_spaces", self.macos.all_spaces.into());
             set(
                 "macos",
@@ -450,10 +450,15 @@ mod tests {
         draft.metrics = vec![Metric::Gpu, Metric::Download, Metric::Cpu];
         assert!(draft.save(&path, &active).is_err());
         assert_eq!(fs::read_to_string(&path)?, source);
-        draft.save(&path, &saved)?;
+        let updated = draft.save(&path, &saved)?;
         let output = fs::read_to_string(&path)?;
         assert!(output.contains("2500 # ms"));
         assert_eq!(Settings::parse(&output)?.draft(), &draft);
+
+        fs::remove_file(&path)?;
+        draft.overlay.opacity_percent = 85;
+        draft.save(&path, &updated)?;
+        assert_eq!(Settings::parse(&fs::read_to_string(path)?)?.draft(), &draft);
         Ok(())
     }
 }

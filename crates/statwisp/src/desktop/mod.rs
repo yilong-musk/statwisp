@@ -292,7 +292,7 @@ impl Desktop {
             (self.tray.is_none() || self.runtime.settings().overlay().visible)
                 .then_some(Page::Monitor)
         };
-        self.refresh(page, cx).await?;
+        self.refresh(page, false, cx).await?;
         loop {
             let event = match self.runtime.deadline() {
                 Some(deadline) => {
@@ -320,6 +320,7 @@ impl Desktop {
             ) {
                 cx.update(|cx| cx.activate(true));
             }
+            let sample_only = matches!(event, Event::SampleReady | Event::Expire);
             let mut show = None;
             match event {
                 Event::SampleReady => self.runtime.sample_ready(Instant::now()),
@@ -355,8 +356,9 @@ impl Desktop {
                 }
                 #[cfg(target_os = "windows")]
                 Event::Taskbar(space) => {
-                    self.taskbar.set_space(space);
-                    self.sync_taskbar(cx).await;
+                    if self.taskbar.set_space(space) {
+                        self.sync_taskbar(cx).await;
+                    }
                     continue;
                 }
                 Event::Command(command) => match command {
@@ -478,7 +480,7 @@ impl Desktop {
                     }
                 },
             }
-            self.refresh(show, cx).await?;
+            self.refresh(show, sample_only, cx).await?;
         }
         events.close();
         self.runtime.stop();
@@ -523,7 +525,12 @@ impl Desktop {
         }
     }
 
-    async fn refresh(&mut self, page: Option<Page>, cx: &mut AsyncApp) -> Result<(), String> {
+    async fn refresh(
+        &mut self,
+        page: Option<Page>,
+        mut sample_only: bool,
+        cx: &mut AsyncApp,
+    ) -> Result<(), String> {
         let view = View::from_reading(self.runtime.reading());
         if let Some(page) = page {
             if let Some(handle) = self.window {
@@ -576,6 +583,7 @@ impl Desktop {
             )
         {
             eprintln!("Status update failed: {error}");
+            sample_only = false;
             if self.click_through(Page::Monitor) && self.editor.is_none() {
                 self.hide(cx);
             }
@@ -585,11 +593,15 @@ impl Desktop {
                 self.show(Page::Monitor, &view, cx).await?;
             }
         }
+        self.runtime.set_tray_available(self.tray.is_some());
         #[cfg(target_os = "windows")]
         self.sync_taskbar(cx).await;
         if let Some(window) = self.window {
             let resize = window
                 .update(cx, |panel, window, cx| {
+                    if sample_only && panel.readings_unchanged(&view) {
+                        return None;
+                    }
                     if let Some(page) = page {
                         if page != panel.page {
                             window.resize(page.size(self.runtime.settings()));

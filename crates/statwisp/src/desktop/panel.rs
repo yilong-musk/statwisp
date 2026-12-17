@@ -117,6 +117,14 @@ impl Panel {
         }
     }
 
+    pub fn readings_unchanged(&self, next: &View) -> bool {
+        if self.page == Page::Monitor {
+            self.view.matches_metrics(next, &self.metrics)
+        } else {
+            self.view.status == next.status
+        }
+    }
+
     pub fn refresh(&mut self, app: &Desktop, page: Option<Page>, view: View) {
         let mut next = Self::new(app, page.unwrap_or(self.page), view);
         if page.is_none() && self.menu_state == next.menu_state {
@@ -550,12 +558,12 @@ fn meter(
                 .text_size(layout.px(12., 13., 14.))
                 .line_height(layout.px(14., 15., 16.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(reading.value.clone()),
+                .child(gpui::SharedString::from(reading.value.as_str())),
         )
         .child(
             small()
                 .when(reading.unit.len() > 7, |unit| unit.text_size(px(9.)))
-                .child(reading.unit.clone()),
+                .child(gpui::SharedString::from(reading.unit.as_str())),
         )
 }
 

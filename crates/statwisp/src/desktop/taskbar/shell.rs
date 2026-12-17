@@ -11,6 +11,7 @@ use super::{Event, Proxy};
 const HEIGHT: i32 = 40;
 const GAP: i32 = 6;
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct Space {
     bar: HWND,
     left: i32,
@@ -32,19 +33,23 @@ pub(super) struct Slot {
     pub light: bool,
 }
 
-pub(super) fn watch(proxy: Proxy) -> std::io::Result<mpsc::Sender<()>> {
-    let (stop, receiver) = mpsc::channel();
+pub(super) fn watch(proxy: Proxy, paused: bool) -> std::io::Result<mpsc::Sender<bool>> {
+    let (control, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("statwisp-taskbar".into())
         .spawn(move || {
-            if let Err(error) = observe(proxy, receiver) {
+            if let Err(error) = observe(proxy, receiver, paused) {
                 eprintln!("Taskbar monitoring unavailable: {error}");
             }
         })?;
-    Ok(stop)
+    Ok(control)
 }
 
-fn observe(proxy: Proxy, stop: mpsc::Receiver<()>) -> Result<(), Box<dyn Error>> {
+fn observe(
+    proxy: Proxy,
+    control: mpsc::Receiver<bool>,
+    mut paused: bool,
+) -> Result<(), Box<dyn Error>> {
     let _com = win::CoInitializeEx(co::COINIT::MULTITHREADED)?;
     let automation = UIAutomation::new_direct()?;
     let buttons = automation.create_property_condition(
@@ -56,17 +61,19 @@ fn observe(proxy: Proxy, stop: mpsc::Receiver<()>) -> Result<(), Box<dyn Error>>
     cache.add_property(UIProperty::BoundingRectangle)?;
     loop {
         let slot = locate(&automation, &buttons, &cache);
-        if !matches!(stop.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-            return Ok(());
+        match control.try_recv() {
+            Ok(value) => paused = value,
+            Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
+            Err(mpsc::TryRecvError::Empty) => {}
         }
         if proxy.unbounded_send(Event::Taskbar(slot)).is_err() {
             return Ok(());
         }
-        if !matches!(
-            stop.recv_timeout(Duration::from_secs(1)),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ) {
-            return Ok(());
+        let interval = Duration::from_secs(if paused { 3 } else { 1 });
+        match control.recv_timeout(interval) {
+            Ok(value) => paused = value,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
 }
