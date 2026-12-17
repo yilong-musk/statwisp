@@ -13,7 +13,7 @@ Track CPU, RAM, GPU, graphics memory, disk reads and writes, and download and up
 
 ## Platform status
 
-StatWisp is a prototype. The [verification notes](docs/delivery.md) list tested environments and remaining work.
+StatWisp is a prototype. See the [release guide](docs/releases.md) for package formats, verification and signing status. The [verification notes](docs/delivery.md) list tested environments and remaining work.
 
 | Platform | Desktop integration | GPU readings |
 | --- | --- | --- |

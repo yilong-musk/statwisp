@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+version=$(cargo pkgid --locked -p statwisp)
+version=${version##*#}
+[[ $(dpkg --print-architecture) == amd64 ]]
+output="$PWD/target/dist"
+mkdir -p "$output"
+stage=$(mktemp -d "$output/.statwisp.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+cargo build --locked --release --bin statwisp --target-dir target
+
+name="StatWisp-$version-linux-x86_64"
+root="$stage/$name"
+install -Dm755 target/release/statwisp "$root/usr/bin/statwisp"
+strip --strip-unneeded "$root/usr/bin/statwisp"
+install -Dm644 LICENSE "$root/usr/share/doc/statwisp/copyright"
+install -Dm644 packaging/statwisp.desktop "$root/usr/share/applications/statwisp.desktop"
+install -Dm644 packaging/statwisp.svg "$root/usr/share/icons/hicolor/scalable/apps/statwisp.svg"
+desktop-file-validate "$root/usr/share/applications/statwisp.desktop"
+tar -C "$stage" -czf "$stage/$name.tar.gz" "$name"
+mkdir "$stage/portable"
+tar -C "$stage/portable" -xzf "$stage/$name.tar.gz"
+"$stage/portable/$name/usr/bin/statwisp" --help
+
+mkdir "$root/DEBIAN" "$stage/debian"
+touch "$stage/debian/control"
+deps=$(cd "$stage" && dpkg-shlibdeps -O "$root/usr/bin/statwisp")
+[[ $deps == shlibs:Depends=* ]]
+cat > "$root/DEBIAN/control" <<CONTROL
+Package: statwisp
+Version: ${version/-/\~}
+Architecture: amd64
+Maintainer: StatWisp maintainers <32200313+yilong-musk@users.noreply.github.com>
+Section: utils
+Priority: optional
+Depends: ${deps#shlibs:Depends=}, libfontconfig1, libwayland-client0, libvulkan1
+Homepage: https://github.com/yilong-musk/statwisp
+Description: Desktop system monitor with a floating overlay and tray controls
+CONTROL
+dpkg-deb --root-owner-group --build "$root" "$stage/$name.deb"
+dpkg-deb --info "$stage/$name.deb"
+dpkg-deb --extract "$stage/$name.deb" "$stage/installed"
+"$stage/installed/usr/bin/statwisp" --help
+mv "$stage/$name.tar.gz" "$stage/$name.deb" "$output/"
