@@ -1,5 +1,3 @@
-use std::ffi::OsString;
-
 use iokit::{CFValue, Service};
 use statwisp_core::{Counters, DeviceCounters};
 #[cfg(target_arch = "aarch64")]
@@ -13,14 +11,14 @@ fn counter(value: &CFValue) -> Option<u64> {
     }
 }
 
-pub(super) fn disk_counters() -> DeviceCounters {
+pub(super) fn disk_counters() -> DeviceCounters<u64> {
     let Ok(drivers) = iokit::matching_services("IOBlockStorageDriver") else {
         return DeviceCounters::new();
     };
     drivers.into_iter().filter_map(disk_counter).collect()
 }
 
-fn disk_counter(driver: Service) -> Option<(OsString, Counters)> {
+fn disk_counter(driver: Service) -> Option<(u64, Counters)> {
     let device = driver.parent(iokit::SERVICE_PLANE).ok()??;
     if let Some(CFValue::Dictionary(protocol)) = device.property("Protocol Characteristics").ok()?
         && let Some(CFValue::String(kind)) = protocol.get("Physical Interconnect")
@@ -36,7 +34,7 @@ fn disk_counter(driver: Service) -> Option<(OsString, Counters)> {
         input: counter(stats.get("Bytes (Read)")?)?,
         output: counter(stats.get("Bytes (Write)")?)?,
     };
-    Some((id.to_string().into(), counters))
+    Some((id, counters))
 }
 
 #[cfg(target_arch = "aarch64")]

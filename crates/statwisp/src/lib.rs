@@ -14,10 +14,22 @@ pub mod settings;
 pub mod view;
 use settings::Settings;
 
+#[cfg(target_os = "linux")]
+#[derive(Eq, Hash, PartialEq)]
+enum DiskId {
+    Device(u64),
+    Source(std::ffi::OsString),
+}
+
+#[cfg(target_os = "macos")]
+type DiskId = u64;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+type DiskId = std::ffi::OsString;
+
 struct Baseline {
     at: Instant,
     network: DeviceCounters,
-    disk: DeviceCounters,
+    disk: DeviceCounters<DiskId>,
 }
 
 pub struct Sampler {
@@ -123,20 +135,26 @@ impl Sampler {
     }
 
     #[cfg(target_os = "macos")]
-    fn disk_counters(&self) -> DeviceCounters {
+    fn disk_counters(&self) -> DeviceCounters<DiskId> {
         macos::disk_counters()
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn disk_counters(&mut self) -> DeviceCounters {
+    fn disk_counters(&mut self) -> DeviceCounters<DiskId> {
         let mut disk = DeviceCounters::new();
         if let Some(disks) = &mut self.disks {
             disks.refresh_specifics(true, DiskRefreshKind::nothing().with_io_usage());
             for volume in disks.iter() {
                 let usage = volume.usage();
                 if usage.total_read_bytes != 0 || usage.total_written_bytes != 0 {
+                    #[cfg(target_os = "linux")]
+                    let id = volume
+                        .id()
+                        .map_or_else(|| DiskId::Source(volume.name().to_owned()), DiskId::Device);
+                    #[cfg(not(target_os = "linux"))]
+                    let id = volume.mount_point().as_os_str().to_owned();
                     disk.insert(
-                        volume.mount_point().as_os_str().to_owned(),
+                        id,
                         Counters {
                             input: usage.total_read_bytes,
                             output: usage.total_written_bytes,

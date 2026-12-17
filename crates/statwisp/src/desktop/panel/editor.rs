@@ -279,6 +279,10 @@ impl Editor {
                         "To restore clicks, reopen StatWisp or choose Restore Interaction."
                     } else if cfg!(target_os = "macos") {
                         "Click-through requires a menu bar item."
+                    } else if cfg!(target_os = "windows") {
+                        "Click-through is unavailable on Windows."
+                    } else if cx.compositor_name() == "Wayland" {
+                        "Click-through is unavailable on Wayland."
                     } else if can_enable {
                         "To restore clicks, relaunch StatWisp or use the tray menu."
                     } else {
