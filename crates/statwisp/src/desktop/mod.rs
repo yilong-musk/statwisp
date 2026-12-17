@@ -599,7 +599,10 @@ impl Desktop {
         if let Some(window) = self.window {
             let resize = window
                 .update(cx, |panel, window, cx| {
-                    if sample_only && panel.readings_unchanged(&view) {
+                    if sample_only {
+                        if panel.update_readings(self, view) {
+                            cx.notify();
+                        }
                         return None;
                     }
                     if let Some(page) = page {

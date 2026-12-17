@@ -55,7 +55,7 @@ A snapshot carries a monotonic `Instant`, optional CPU, RAM and GPU percentages,
 | Network | For each selected interface, subtract previous cumulative counts, sum deltas, divide by actual elapsed seconds. | Empty, renamed, added, removed or reset counters invalidate one interval. Preserve a genuine zero. |
 | Timing | Take a fresh baseline after reconfiguration, wake or resume. | Ignore CPU, disk and network deltas below the library minimum or above three configured periods. RAM, GPU and VRAM can still update. |
 
-With no interface filter the probe sums all interfaces exposed by the provider. This measures aggregate interface traffic. VPNs, bridges and loopback can count the same payload more than once. For a physical-link reading select the exact interface name. A filter matches the available names in its list and returns no network reading if none match.
+On Linux the sampler reads receive and transmit byte counters together from `/proc/net/dev`. If reading or parsing fails, it discards partial results and falls back to `sysinfo` for the entire sample. Windows and macOS use `sysinfo` directly. With no interface filter the probe sums all interfaces exposed by the provider. This measures aggregate interface traffic. VPNs, bridges and loopback can count the same payload more than once. For a physical-link reading select the exact interface name. A filter matches the available names in its list and returns no network reading if none match.
 
 Example: 15,000 additional received bytes over 1.5 seconds gives 10,000 B/s even when the requested period is one second. If an adapter vanishes at the next tick, both rate fields show `--` for one interval.
 
@@ -68,7 +68,7 @@ The [desktop binary](../crates/statwisp/src/desktop/mod.rs) owns the native adap
 3. Replace the latest update under a short-lived mutex. Send `SampleReady` only when the slot was empty. Post after unlocking. Stop the worker if delivery fails.
 4. A GPUI foreground task awaits a typed event or the stale deadline. The receiver takes the newest sample under the same lock. It formats a shared `View` after unlocking. Menu and window commands use the event channel directly and never overwrite one another.
 5. Mark readings stale after three periods even when the worker stops. Pausing removes the deadline. A missing provider leaves the other metrics live.
-6. Update changed tray labels and icon levels. During sampling, notify the panel only when its displayed values or status change. Settings and window commands still refresh the panel immediately. Hide removes the window while the foreground task continues to handle tray commands. The application schedules no frame loop of its own.
+6. Compare each tray row with the previous formatted readings before updating native menu items. During sampling, replace only the displayed readings when they change. A status transition also refreshes the error and menu state. Settings and window commands still refresh the panel immediately. Hide removes the window while the foreground task continues to handle tray commands. The application schedules no frame loop of its own.
 7. Quit closes event delivery, wakes the worker, releases the native tray and panel on the main thread and joins the worker. The GPUI application then exits.
 
 Window visibility, click-through and sampling are independent. Hiding a view does not pause the tray. Losing the final control path must force the visible overlay back into interactive mode. See [recovery cases](platforms.md#recovery-cases).
