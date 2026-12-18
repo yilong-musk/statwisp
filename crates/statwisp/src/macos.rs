@@ -1,7 +1,8 @@
+use crate::{Baseline, Snapshot, Sources};
 use iokit::{CFValue, Service};
-use statwisp_core::{Counters, DeviceCounters};
 #[cfg(target_arch = "aarch64")]
-use statwisp_core::{Snapshot, VideoMemory};
+use statwisp_core::VideoMemory;
+use statwisp_core::{Counters, DeviceCounters};
 use std::time::{Duration, Instant};
 
 pub(super) fn network_counters(selected: &[String], counters: &mut DeviceCounters) -> Option<()> {
@@ -67,7 +68,7 @@ pub(super) struct Disks {
 }
 
 impl Disks {
-    pub fn collect(&mut self, disk: &mut DeviceCounters<u64>) {
+    pub fn collect(&mut self, baseline: &mut Baseline) {
         if self
             .scanned
             .is_none_or(|at| at.elapsed() >= Duration::from_secs(10))
@@ -79,8 +80,11 @@ impl Disks {
             self.scanned = Some(Instant::now());
         }
         for (id, driver) in &self.drivers {
-            if let Some(counters) = disk_counter(driver) {
-                disk.insert(*id, counters);
+            if let Some((counters, busy)) = disk_counter(driver) {
+                baseline.disk.insert(*id, counters);
+                if let Some(ns) = busy {
+                    baseline.disk_times.insert(*id, Duration::from_nanos(ns));
+                }
             } else {
                 self.scanned = None;
             }
@@ -99,17 +103,24 @@ fn physical_disk(driver: Service) -> Option<(u64, Service)> {
     Some((driver.registry_entry_id().ok()?, driver))
 }
 
-fn disk_counter(driver: &Service) -> Option<Counters> {
+fn disk_counter(driver: &Service) -> Option<(Counters, Option<u64>)> {
     if !driver.in_plane(iokit::SERVICE_PLANE).ok()? {
         return None;
     }
     let CFValue::Dictionary(stats) = driver.property("Statistics").ok()?? else {
         return None;
     };
-    Some(Counters {
-        input: counter(stats.get("Bytes (Read)")?)?,
-        output: counter(stats.get("Bytes (Write)")?)?,
-    })
+    let busy = stats
+        .get("Total Time (Read)")
+        .and_then(counter)
+        .and_then(|read| read.checked_add(counter(stats.get("Total Time (Write)")?)?));
+    Some((
+        Counters {
+            input: counter(stats.get("Bytes (Read)")?)?,
+            output: counter(stats.get("Bytes (Write)")?)?,
+        },
+        busy,
+    ))
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -144,5 +155,56 @@ impl AppleGpu {
                 used,
                 total: physical_memory,
             });
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Hardware {
+    #[cfg(target_arch = "aarch64")]
+    sampler: std::cell::OnceCell<Option<Box<macmon::Sampler>>>,
+}
+
+impl Hardware {
+    pub fn collect(&mut self, sources: Sources, _: &mut Baseline, snapshot: &mut Snapshot) {
+        if !(sources.cpu_freq || sources.cpu_power || sources.gpu_sensors()) {
+            return;
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        let _ = snapshot;
+        #[cfg(target_arch = "aarch64")]
+        {
+            self.sampler
+                .get_or_init(|| macmon::Sampler::new().ok().map(Box::new));
+            let Some(Some(sampler)) = self.sampler.get_mut() else {
+                return;
+            };
+            let Ok(metrics) = sampler.get_metrics_now() else {
+                return;
+            };
+            if sources.cpu_power {
+                snapshot.cpu_sensors.power_w = Some(metrics.cpu_power);
+            }
+            if sources.cpu_freq {
+                let cores = metrics
+                    .cpu_tiers
+                    .iter()
+                    .map(|tier| tier.cores.len())
+                    .sum::<usize>();
+                if cores > 0 {
+                    let sum = metrics
+                        .cpu_tiers
+                        .iter()
+                        .map(|tier| tier.freq_mhz as usize * tier.cores.len())
+                        .sum::<usize>();
+                    snapshot.cpu_sensors.frequency_mhz = Some(sum as f32 / cores as f32);
+                }
+            }
+            if sources.gpu_freq {
+                snapshot.gpu_sensors.frequency_mhz = Some(metrics.gpu_freq_mhz as f32);
+            }
+            if sources.gpu_power {
+                snapshot.gpu_sensors.power_w = Some(metrics.gpu_power);
+            }
+        }
     }
 }

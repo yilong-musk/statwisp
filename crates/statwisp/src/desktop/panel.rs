@@ -6,9 +6,10 @@ mod palette;
 use super::Command;
 pub(super) use editor::{Edit, Editor};
 pub(super) use menu::Menu;
-pub(super) use metrics::MetricEdit;
+pub(super) use metrics::{METRICS_HEIGHT, MetricEdit};
 pub(super) use palette::Palette;
 use statwisp::{
+    i18n::Labels,
     settings::{Metric, Settings},
     view::View,
 };
@@ -31,9 +32,7 @@ impl Page {
                     .dimensions_for(&settings.draft().metrics);
                 LogicalSize::new(w.into(), h.into())
             }
-            Self::Settings => {
-                LogicalSize::new(416, if cfg!(target_os = "macos") { 584 } else { 526 })
-            }
+            Self::Settings => LogicalSize::new(416, Editor::HEIGHT as u32),
             Self::ConfirmQuit => LogicalSize::new(300, 112),
         }
     }
@@ -48,10 +47,28 @@ impl Rect {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+#[cfg(not(target_os = "windows"))]
+impl TextAlign {
+    pub fn offset(self, width: f64) -> f64 {
+        match self {
+            Self::Left => 0.,
+            Self::Center => width / 2.,
+            Self::Right => width,
+        }
+    }
+}
+
 #[derive(PartialEq)]
 pub(super) enum Paint {
     Fill(Rect, u32),
-    Text(Rect, smol_str::SmolStr, i32, u32, bool),
+    Text(Rect, smol_str::SmolStr, i32, u32, TextAlign),
 }
 
 #[derive(Default)]
@@ -66,11 +83,12 @@ impl Frame {
         self.paint.push(Paint::Fill(r, color))
     }
     pub fn text(&mut self, r: Rect, s: &str, size: i32, color: u32) {
-        self.paint.push(Paint::Text(r, s.into(), size, color, true))
+        self.paint
+            .push(Paint::Text(r, s.into(), size, color, TextAlign::Center))
     }
     fn label(&mut self, r: Rect, s: &str, size: i32, color: u32) {
         self.paint
-            .push(Paint::Text(r, s.into(), size, color, false))
+            .push(Paint::Text(r, s.into(), size, color, TextAlign::Left))
     }
     fn button(&mut self, p: &Palette, r: Rect, label: &str, cmd: Command, selected: bool) {
         let hover = self.hover == Some(cmd);
@@ -108,19 +126,21 @@ impl Frame {
         } else {
             let name = (h * 3 / 4).min(w - 8);
             self.text(Rect(4, 0, name, title), "StatWisp", font + 1, p.text);
-            for (i, &metric) in header.iter().enumerate() {
-                let width = (w - name - 9) / header.len() as i32;
+            for (i, &metric) in header.iter().rev().enumerate() {
+                let width = ((w - name - 13) / header.len() as i32).min(font * 8);
+                let right = w - 9 - i as i32 * width;
                 let (arrow, color) = if metric == Metric::Download {
                     ("↓", p.accent)
                 } else {
                     ("↑", p.upload)
                 };
-                self.text(
-                    Rect(4 + name + i as i32 * width, 0, width - 2, title),
-                    &format!("{arrow} {}", view.meter(metric)),
+                self.paint.push(Paint::Text(
+                    Rect(right - width + 4, 0, width - 4, title),
+                    smol_str::format_smolstr!("{arrow} {}", view.meter(metric)),
                     font,
                     color,
-                );
+                    TextAlign::Right,
+                ));
             }
         }
         let step = (w - 16) as f32 / metrics.len() as f32;
@@ -170,16 +190,17 @@ impl Frame {
         }
     }
 
-    pub fn confirm(&mut self, p: &Palette) {
+    pub fn confirm(&mut self, p: &Palette, labels: &Labels) {
         self.background(p, 300, 112);
-        self.label(Rect(16, 8, 268, 28), "Quit StatWisp?", 17, p.text);
-        self.label(
-            Rect(16, 36, 268, 20),
-            "No system tray is available.",
-            13,
-            p.muted,
+        self.label(Rect(16, 8, 268, 28), labels.confirm_quit, 17, p.text);
+        self.label(Rect(16, 36, 268, 20), labels.no_tray, 13, p.muted);
+        self.button(
+            p,
+            Rect(110, 68, 80, 28),
+            labels.cancel,
+            Command::Back,
+            false,
         );
-        self.button(p, Rect(110, 68, 80, 28), "Cancel", Command::Back, false);
-        self.button(p, Rect(200, 68, 84, 28), "Quit", Command::Quit, true);
+        self.button(p, Rect(200, 68, 84, 28), labels.quit, Command::Quit, true);
     }
 }

@@ -1,4 +1,7 @@
-use std::time::Instant;
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use statwisp_core::{DeviceCounters, Snapshot, rates};
 #[cfg(not(target_os = "macos"))]
@@ -7,6 +10,15 @@ use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, System};
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod gpu;
+pub mod i18n;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(target_os = "windows")]
+use windows as platform;
 #[cfg(target_os = "macos")]
 mod macos;
 mod network;
@@ -36,16 +48,30 @@ struct Sources {
     network: bool,
     disk: bool,
     gpu: bool,
+    activity: bool,
+    cpu_freq: bool,
+    cpu_power: bool,
+    gpu_freq: bool,
+    gpu_power: bool,
 }
 
 impl Sources {
-    fn for_metrics(metrics: &[Metric]) -> Self {
+    fn gpu_sensors(self) -> bool {
+        self.gpu_freq || self.gpu_power
+    }
+
+    fn for_metrics(metrics: &[Metric], tray: bool) -> Self {
         Self {
-            cpu: metrics.contains(&Metric::Cpu),
-            memory: metrics.contains(&Metric::Ram),
-            network: metrics.iter().any(|m| m.is_network()),
-            disk: metrics.contains(&Metric::Read) || metrics.contains(&Metric::Write),
-            gpu: metrics.contains(&Metric::Gpu) || metrics.contains(&Metric::Vram),
+            cpu: tray || metrics.contains(&Metric::Cpu),
+            memory: tray || metrics.contains(&Metric::Ram),
+            network: tray || metrics.iter().any(|m| m.is_network()),
+            disk: tray || metrics.contains(&Metric::Read) || metrics.contains(&Metric::Write),
+            activity: tray || metrics.contains(&Metric::DiskActivity),
+            cpu_freq: metrics.contains(&Metric::CpuFreq),
+            cpu_power: metrics.contains(&Metric::CpuPower),
+            gpu_freq: metrics.contains(&Metric::GpuFreq),
+            gpu_power: metrics.contains(&Metric::GpuPower),
+            gpu: tray || metrics.contains(&Metric::Gpu) || metrics.contains(&Metric::Vram),
         }
     }
 }
@@ -56,6 +82,39 @@ struct Baseline {
     cpu: bool,
     network: DeviceCounters,
     disk: DeviceCounters<DiskId>,
+    disk_times: HashMap<DiskId, Duration>,
+    disk_clock: Option<Duration>,
+    #[cfg(not(target_os = "macos"))]
+    energy_clock: Option<Duration>,
+    #[cfg(not(target_os = "macos"))]
+    package_joules: Option<f64>,
+}
+
+fn counter_interval(
+    now: Option<Duration>,
+    previous: Option<Duration>,
+    elapsed: Duration,
+) -> Option<Duration> {
+    match (now, previous) {
+        (Some(now), Some(previous)) => now.checked_sub(previous).filter(|dt| !dt.is_zero()),
+        (None, None) => Some(elapsed),
+        _ => None,
+    }
+}
+
+impl Baseline {
+    fn activity(&self, before: &Self, elapsed: Duration) -> Option<f32> {
+        let dt = counter_interval(self.disk_clock, before.disk_clock, elapsed)?;
+        let busy = self
+            .disk_times
+            .iter()
+            .filter_map(|(disk, now)| now.checked_sub(*before.disk_times.get(disk)?));
+        // Windows reports idle time. Other platforms report time spent on I/O.
+        #[cfg(target_os = "windows")]
+        let busy = busy.map(|idle| dt.saturating_sub(idle));
+        let busy = busy.max()?;
+        Some((100. * busy.as_secs_f32() / dt.as_secs_f32()).min(100.))
+    }
 }
 
 pub struct Sampler {
@@ -73,6 +132,7 @@ pub struct Sampler {
     gpu: std::cell::OnceCell<Option<gpu::Gpu>>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     gpu: macos::AppleGpu,
+    hardware: platform::Hardware,
     previous: Baseline,
     current: Baseline,
 }
@@ -98,6 +158,7 @@ impl Sampler {
                 gpu: std::cell::OnceCell::new(),
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                 gpu: macos::AppleGpu::default(),
+                hardware: platform::Hardware::default(),
                 previous: Baseline::default(),
                 current: Baseline::default(),
             }),
@@ -105,7 +166,7 @@ impl Sampler {
     }
 
     pub fn sample(&mut self, settings: &Settings) -> Snapshot {
-        self.sample_for(settings, Sources::for_metrics(&Metric::ALL))
+        self.sample_for(settings, Sources::for_metrics(&Metric::ALL, false))
     }
 
     fn cpu_usage(&mut self) -> Option<f32> {
@@ -137,7 +198,14 @@ impl Sampler {
         }
 
         self.current.disk.clear();
-        if sources.disk {
+        self.current.disk_times.clear();
+        self.current.disk_clock = None;
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.current.package_joules = None;
+            self.current.energy_clock = None;
+        }
+        if sources.disk || (cfg!(target_os = "macos") && sources.activity) {
             self.disk_counters();
         }
         let at = Instant::now();
@@ -147,6 +215,9 @@ impl Sampler {
             memory_percent: None,
             network: None,
             disk: None,
+            disk_activity: None,
+            cpu_sensors: Default::default(),
+            gpu_sensors: Default::default(),
             gpu_percent: None,
             vram: None,
         };
@@ -162,10 +233,10 @@ impl Sampler {
             }
         }
         #[cfg(any(target_os = "windows", target_os = "linux"))]
-        if sources.gpu
+        if (sources.gpu || sources.gpu_sensors())
             && let Some(gpu) = self.gpu.get_or_init(gpu::init)
         {
-            gpu::sample(gpu, &mut snapshot);
+            gpu::sample(gpu, sources, &mut snapshot);
         }
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         if sources.gpu {
@@ -174,7 +245,38 @@ impl Sampler {
                 self.system.as_ref().map_or(0, System::total_memory),
             );
         }
+        self.hardware
+            .collect(sources, &mut self.current, &mut snapshot);
+        if sources.cpu_freq
+            && snapshot.cpu_sensors.frequency_mhz.is_none()
+            && let Some(system) = &mut self.system
+        {
+            system.refresh_cpu_frequency();
+            let clocks = system
+                .cpus()
+                .iter()
+                .map(|cpu| cpu.frequency())
+                .filter(|&mhz| mhz > 0);
+            let count = clocks.clone().count();
+            if count > 0 {
+                snapshot.cpu_sensors.frequency_mhz =
+                    Some(clocks.sum::<u64>() as f32 / count as f32);
+            }
+        }
         if let Some(dt) = elapsed {
+            if sources.activity {
+                snapshot.disk_activity = self.current.activity(&self.previous, dt);
+            }
+            #[cfg(not(target_os = "macos"))]
+            if snapshot.cpu_sensors.power_w.is_none()
+                && let (Some(before), Some(now)) =
+                    (self.previous.package_joules, self.current.package_joules)
+                && now >= before
+                && let Some(dt) =
+                    counter_interval(self.current.energy_clock, self.previous.energy_clock, dt)
+            {
+                snapshot.cpu_sensors.power_w = Some(((now - before) / dt.as_secs_f64()) as f32);
+            }
             if self.previous.cpu {
                 snapshot.cpu_percent = cpu;
             }
@@ -188,7 +290,7 @@ impl Sampler {
 
     #[cfg(target_os = "macos")]
     fn disk_counters(&mut self) {
-        self.disks.collect(&mut self.current.disk);
+        self.disks.collect(&mut self.current);
     }
 
     #[cfg(not(target_os = "macos"))]

@@ -7,7 +7,7 @@ The targets advance together. A platform can offer a different presentation when
 | Capability | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | Status surface | Taskbar readings and a notification area icon with CPU gauge, tooltip and menu | Menu bar meters, automatic narrow layout, optional CPU icon and native menu | D-Bus StatusNotifierItem icon and menu where a host exists |
-| Exact measurements | Selected readings in the taskbar and all eight in the tray menu | Selected readings in the menu bar and all eight in the tooltip and menu | Menu, plus tooltip if the host displays it |
+| Exact measurements | Selected readings in the taskbar and detailed readings in the tray menu | Selected readings in the menu bar and detailed readings in the tooltip and menu | Menu, plus tooltip if the host displays it |
 | Floating panel | Borderless window, monitor-aware placement | Borderless window with native scaling | X11 placement where honored. Wayland compositor controls placement |
 | Topmost mode | Request always-on-top | Request elevated window level and check Spaces behavior | Window-manager request on X11. Omit where unavailable on Wayland |
 | Click-through | Disabled | AppKit with a menu bar item | X11 with Shape 1.1 and a tray. Disabled on Wayland |
@@ -51,6 +51,7 @@ Use the [notification area](https://learn.microsoft.com/en-us/windows/win32/shel
 - Exercise the overflow area, a full-screen window and mixed-DPI startup. Record which shell controls remain visible.
 - Right-click a label, a gap between readings and the strip edges. Verify the StatWisp menu opens and the readings stay visible. Repeat while paused. Left-click the readings and gaps with the overlay hidden and visible. Verify its visibility stays unchanged and clicks just outside the strip still reach Explorer.
 - Check left-aligned and centered taskbar buttons. Fill the space beside the notification area and verify the strip withdraws, then returns when space becomes available. Check the taskbar switch with the overlay hidden and sampling paused.
+- Right-click empty taskbar space and leave the system menu open for several samples. Verify the readings stay visible, then dismiss the menu and check that the strip still responds to clicks.
 
 ### macOS
 

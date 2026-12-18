@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use crate::i18n::{Labels, Language};
 use serde::Deserialize;
 use tempfile::NamedTempFile;
 use toml_edit::{Array, DocumentMut, Value};
@@ -22,6 +23,8 @@ pub struct Settings(Draft);
 #[serde(deny_unknown_fields)]
 pub struct Draft {
     schema_version: u32,
+    #[serde(default)]
+    pub language: Language,
     #[serde(default = "Metric::defaults")]
     pub metrics: Vec<Metric>,
     pub sampling: Sampling,
@@ -72,7 +75,7 @@ pub struct Overlay {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Metric {
     Download,
     Upload,
@@ -82,22 +85,42 @@ pub enum Metric {
     Vram,
     Read,
     Write,
+    DiskActivity,
+    CpuFreq,
+    CpuPower,
+    GpuFreq,
+    GpuPower,
 }
 
 impl Metric {
-    pub const ALL: [Self; 8] = [
+    pub const DEFAULTS: [Self; 7] = [
         Self::Download,
         Self::Upload,
         Self::Cpu,
         Self::Ram,
         Self::Gpu,
         Self::Vram,
+        Self::DiskActivity,
+    ];
+
+    pub const ALL: [Self; 13] = [
+        Self::Download,
+        Self::Upload,
+        Self::Cpu,
+        Self::Ram,
+        Self::Gpu,
+        Self::Vram,
+        Self::DiskActivity,
+        Self::CpuFreq,
+        Self::CpuPower,
+        Self::GpuFreq,
+        Self::GpuPower,
         Self::Read,
         Self::Write,
     ];
 
     fn defaults() -> Vec<Self> {
-        Self::ALL.to_vec()
+        Self::DEFAULTS.to_vec()
     }
 
     fn key(self) -> &'static str {
@@ -110,6 +133,11 @@ impl Metric {
             Self::Vram => "vram",
             Self::Read => "read",
             Self::Write => "write",
+            Self::DiskActivity => "disk_activity",
+            Self::CpuFreq => "cpu_freq",
+            Self::CpuPower => "cpu_power",
+            Self::GpuFreq => "gpu_freq",
+            Self::GpuPower => "gpu_power",
         }
     }
 
@@ -124,7 +152,19 @@ impl Metric {
             Self::Vram => "VRAM",
             Self::Read => "Read",
             Self::Write => "Write",
+            Self::DiskActivity => "Disk",
+            Self::CpuFreq => "C.Freq",
+            Self::CpuPower => "C.Pwr",
+            Self::GpuFreq => "G.Freq",
+            Self::GpuPower => "G.Pwr",
         }
+    }
+
+    pub fn is_sensor(self) -> bool {
+        matches!(
+            self,
+            Self::CpuFreq | Self::CpuPower | Self::GpuFreq | Self::GpuPower
+        )
     }
 
     pub fn is_network(self) -> bool {
@@ -156,10 +196,10 @@ impl Skin {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, labels: &Labels) -> &'static str {
         match self {
-            Self::Classic => "Classic",
-            Self::Graphite => "Graphite",
+            Self::Classic => labels.classic,
+            Self::Graphite => labels.graphite,
         }
     }
 }
@@ -184,11 +224,11 @@ impl OverlaySize {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, labels: &Labels) -> &'static str {
         match self {
-            Self::Small => "Small",
-            Self::Medium => "Medium",
-            Self::Large => "Large",
+            Self::Small => labels.small,
+            Self::Medium => labels.medium,
+            Self::Large => labels.large,
         }
     }
 
@@ -222,13 +262,27 @@ impl OverlaySize {
     }
 }
 
+fn parse_document(source: &str) -> Result<DocumentMut, String> {
+    let mut doc = source.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+    if let Some(metrics) = doc.get_mut("metrics").and_then(|item| item.as_array_mut())
+        && !metrics.is_empty()
+    {
+        metrics.retain(|key| !matches!(key.as_str(), Some("cpu_temp" | "gpu_temp")));
+        if metrics.is_empty() {
+            doc.remove("metrics");
+        }
+    }
+    Ok(doc)
+}
+
 impl Settings {
     pub fn defaults() -> Result<Self, String> {
         Self::parse(DEFAULTS)
     }
 
     pub fn parse(source: &str) -> Result<Self, String> {
-        let config: Draft = toml_edit::de::from_str(source).map_err(|e| e.to_string())?;
+        let config: Draft =
+            toml_edit::de::from_document(parse_document(source)?).map_err(|e| e.to_string())?;
         config.validate()?;
         Ok(Self(config))
     }
@@ -293,22 +347,21 @@ impl Draft {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.to_string()),
         };
-        let mut doc = source
-            .as_deref()
-            .unwrap_or(DEFAULTS)
-            .parse::<DocumentMut>()
-            .map_err(|e| e.to_string())?;
-        if source.is_none() || self.metrics != active.draft().metrics {
-            let metrics: Array = self.metrics.iter().map(|metric| metric.key()).collect();
-            doc["metrics"] = toml_edit::value(metrics);
-        }
-        let mut set = |section: &str, key: &str, mut value: Value| {
-            let field = &mut doc[section][key];
+        let mut doc = parse_document(source.as_deref().unwrap_or(DEFAULTS))?;
+        let set_value = |field: &mut toml_edit::Item, mut value: Value| {
             if let Some(existing) = field.as_value() {
                 *value.decor_mut() = existing.decor().clone();
             }
             *field = toml_edit::Item::Value(value);
         };
+        if source.is_none() || self.language != active.draft().language {
+            set_value(&mut doc["language"], self.language.key().into());
+        }
+        if source.is_none() || self.metrics != active.draft().metrics {
+            let metrics: Array = self.metrics.iter().map(|metric| metric.key()).collect();
+            set_value(&mut doc["metrics"], metrics.into());
+        }
+        let mut set = |section: &str, key: &str, value| set_value(&mut doc[section][key], value);
         set(
             "sampling",
             "interval_ms",
@@ -389,14 +442,25 @@ mod tests {
     #[test]
     fn example_obeys_the_schema_and_invalid_edits_are_rejected() {
         let defaults = Settings::defaults().expect("valid defaults");
+        assert_eq!(defaults.draft().language, Language::English);
         assert!(defaults.draft().taskbar.visible);
-        assert_eq!(defaults.draft().metrics, Metric::ALL);
+        assert_eq!(defaults.draft().metrics, Metric::DEFAULTS);
         let legacy = DEFAULTS
             .lines()
-            .filter(|line| !line.starts_with("metrics ="))
+            .filter(|line| !line.starts_with("metrics =") && !line.starts_with("language ="))
             .collect::<Vec<_>>()
             .join("\n");
         assert_eq!(Settings::parse(&legacy).expect("legacy defaults"), defaults);
+        let old = |keys: &str| {
+            Settings::parse(&format!("metrics = [{keys}]\n{legacy}")).expect("legacy metrics")
+        };
+        assert_eq!(old(r#""cpu_temp", "gpu_temp""#), defaults);
+        assert_eq!(
+            old(r#""gpu_power", "cpu_temp", "cpu_freq", "gpu_temp""#)
+                .draft()
+                .metrics,
+            [Metric::GpuPower, Metric::CpuFreq]
+        );
         for invalid in ["[]", r#"["cpu", "cpu"]"#, r#"["bad"]"#] {
             assert!(Settings::parse(&format!("metrics = {invalid}\n{legacy}")).is_err());
         }
@@ -404,6 +468,7 @@ mod tests {
         assert_eq!(defaults.overlay().skin, Skin::Classic);
         assert_eq!(defaults.overlay().size, OverlaySize::Medium);
         for (key, value) in [
+            (r#"language = "en""#, r#"language = "unknown""#),
             ("1000", "0"),
             ("opacity_percent = 80", "opacity_percent = 101"),
             ("classic", "unknown"),
@@ -422,6 +487,7 @@ mod tests {
         let active = Settings::defaults()?;
         let mut draft = active.draft().clone();
         draft.sampling.interfaces = vec![r#"Mobile "A""#.into(), "Wi-Fi".into()];
+        draft.language = Language::SimplifiedChinese;
         draft.overlay.visible = false;
         let saved = draft.save(&path, &active)?;
         assert_eq!(
@@ -435,9 +501,11 @@ mod tests {
                 "",
             )
             .replace("1000", "1000 # ms")
+            .replace(r#""zh-CN""#, r#""zh-CN" # language"#)
             .replace("skin = \"classic\"\n", "")
             .replace("size = \"medium\"\n", "");
         assert_eq!(Settings::parse(&source)?, saved);
+        draft.language = Language::TraditionalChinese;
         draft.overlay.skin = Skin::Graphite;
         draft.taskbar.visible = false;
         draft.macos.all_spaces = true;
@@ -447,12 +515,13 @@ mod tests {
         draft.sampling.interval_ms = 0;
         assert!(draft.save(&path, &saved).is_err());
         draft.sampling.interval_ms = 2500;
-        draft.metrics = vec![Metric::Gpu, Metric::Download, Metric::Cpu];
+        draft.metrics = Metric::ALL.to_vec();
         assert!(draft.save(&path, &active).is_err());
         assert_eq!(fs::read_to_string(&path)?, source);
         let updated = draft.save(&path, &saved)?;
         let output = fs::read_to_string(&path)?;
         assert!(output.contains("2500 # ms"));
+        assert!(output.contains(r#""zh-TW" # language"#));
         assert_eq!(Settings::parse(&output)?.draft(), &draft);
 
         fs::remove_file(&path)?;

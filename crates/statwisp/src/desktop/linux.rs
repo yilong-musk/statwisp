@@ -2,7 +2,10 @@ use super::{
     Options,
     panel::{Paint, Rect},
 };
-use cairo::{Context, FontSlant, FontWeight, Format, ImageSurface};
+use pangocairo::{
+    cairo::{Context, Format, ImageSurface},
+    functions, pango,
+};
 use std::{error::Error, num::NonZeroU32, rc::Rc};
 use winit::window::Window;
 
@@ -57,7 +60,13 @@ impl Renderer {
                 f64::from(b) / 255.,
             );
         };
-        ctx.select_font_face("sans-serif", FontSlant::Normal, FontWeight::Bold);
+        let layout = functions::create_layout(&ctx);
+        let mut font = pango::FontDescription::from_string("Sans Bold");
+        let mut measure = |size: f64| {
+            font.set_absolute_size(size * f64::from(pango::SCALE));
+            layout.set_font_description(Some(&font));
+            layout.pixel_size()
+        };
         for op in paint {
             match op {
                 Paint::Fill(Rect(x, y, w, h), rgb) => {
@@ -65,28 +74,22 @@ impl Renderer {
                     ctx.rectangle(px(x), px(y), px(x + w) - px(x), px(y + h) - px(y));
                     ctx.fill()?;
                 }
-                Paint::Text(Rect(x, y, w, h), text, size, rgb, center) => {
+                Paint::Text(Rect(x, y, w, h), text, size, rgb, align) => {
                     color(rgb);
-                    ctx.set_font_size(px(size));
-                    let mut bounds = ctx.text_extents(&text)?;
-                    if bounds.width() > px(w) {
-                        ctx.set_font_size((px(size) * px(w) / bounds.width()).max(px(8)));
-                        bounds = ctx.text_extents(&text)?;
+                    layout.set_text(&text);
+                    let (mut width, mut height) = measure(px(size));
+                    if f64::from(width) > px(w) {
+                        (width, height) = measure((px(size) * px(w) / f64::from(width)).max(px(8)));
                     }
-                    let font = ctx.font_extents()?;
                     ctx.save()?;
                     ctx.rectangle(px(x), px(y), px(w), px(h));
                     ctx.clip();
-                    let left = if center {
-                        (px(w) - bounds.x_advance()) / 2.
-                    } else {
-                        0.
-                    };
+                    let left = align.offset(px(w) - f64::from(width));
                     ctx.move_to(
                         px(x) + left.round(),
-                        px(y) + ((px(h) + font.ascent() - font.descent()) / 2.).round(),
+                        px(y) + ((px(h) - f64::from(height)) / 2.).round(),
                     );
-                    ctx.show_text(&text)?;
+                    functions::show_layout(&ctx, &layout);
                     ctx.restore()?;
                 }
             }

@@ -1,6 +1,6 @@
 use super::{
     Options,
-    panel::{Paint, Rect},
+    panel::{Paint, Rect, TextAlign},
 };
 use std::{collections::HashMap, error::Error, rc::Rc};
 use winit::{
@@ -153,7 +153,7 @@ impl Renderer {
                     }
                     dc.FillRect(rect(r), &self.brushes[&rgb])?;
                 }
-                Paint::Text(r, ref text, size, rgb, center) if !text.is_empty() => {
+                Paint::Text(r, ref text, size, rgb, align) if !text.is_empty() => {
                     let mut area = rect(r);
                     let height = px(size);
                     let first = dc.SelectObject(self.font(height)?)?;
@@ -166,7 +166,11 @@ impl Renderer {
                         None
                     };
                     dc.SetTextColor(color(rgb))?;
-                    let align = if center { co::DT::CENTER } else { co::DT::LEFT };
+                    let align = match align {
+                        TextAlign::Left => co::DT::LEFT,
+                        TextAlign::Center => co::DT::CENTER,
+                        TextAlign::Right => co::DT::RIGHT,
+                    };
                     dc.DrawText(
                         text,
                         &mut area,

@@ -17,7 +17,8 @@ use tray_icon::TrayIcon;
 use super::super::{
     columns,
     macos::{Canvas, Drawing},
-    panel::Palette,
+    network_arrow,
+    panel::{Palette, Rect, TextAlign},
 };
 
 #[derive(Default)]
@@ -154,7 +155,18 @@ impl Strip {
         let mut pairs = self.metrics.chunks(2);
         std::iter::from_fn(move || {
             if self.paired {
-                pairs.next().map(|pair| (pair, 31.))
+                pairs.next().map(|pair| {
+                    (
+                        pair,
+                        if pair.iter().any(|m| m.is_sensor()) {
+                            40.
+                        } else if pair.iter().any(|m| m.is_network()) {
+                            35.
+                        } else {
+                            31.
+                        },
+                    )
+                })
             } else {
                 full.next().map(|(column, width)| {
                     let gap = if column[0].is_network() { 0. } else { 2. };
@@ -181,7 +193,7 @@ impl Strip {
                 width,
                 11.,
                 palette.text,
-                true,
+                TextAlign::Center,
             );
             return;
         }
@@ -196,19 +208,38 @@ impl Strip {
                     } else {
                         5. + row as f64 * 11.
                     };
-                    let (label, tint) = match metric {
-                        Metric::Download => ("↓", palette.accent),
-                        Metric::Upload => ("↑", palette.upload),
-                        Metric::Cpu => ("C", palette.muted),
-                        Metric::Ram => ("M", palette.muted),
-                        Metric::Gpu => ("G", palette.muted),
-                        Metric::Vram => ("S", palette.muted),
-                        Metric::Read => ("R", palette.muted),
-                        Metric::Write => ("W", palette.muted),
-                    };
-                    let offset = if metric.is_network() {
-                        0.
+                    let size = if self.paired { 8.5 } else { 10. };
+                    let prefix = if metric.is_network() {
+                        let tint = if metric == Metric::Download {
+                            palette.accent
+                        } else {
+                            palette.upload
+                        };
+                        for Rect(dx, dy, w, h) in network_arrow(metric, 4, 4) {
+                            canvas.fill(
+                                x + 5. + f64::from(dx),
+                                (y - 4.5).floor() + f64::from(dy),
+                                f64::from(w),
+                                f64::from(h),
+                                tint,
+                            );
+                        }
+                        11.
                     } else {
+                        let label = match metric {
+                            Metric::Download | Metric::Upload => unreachable!(),
+                            Metric::Cpu => "C",
+                            Metric::Ram => "M",
+                            Metric::Gpu => "G",
+                            Metric::Vram => "S",
+                            Metric::Read => "R",
+                            Metric::Write => "W",
+                            Metric::DiskActivity => "D",
+                            Metric::CpuFreq => "CF",
+                            Metric::CpuPower => "CP",
+                            Metric::GpuFreq => "GF",
+                            Metric::GpuPower => "GP",
+                        };
                         for step in (1..=SEGMENTS).step_by(2) {
                             canvas.fill(
                                 x,
@@ -218,24 +249,24 @@ impl Strip {
                                 palette.segment(step, 2, reading.lit),
                             );
                         }
-                        2.
+                        let label_width = if label.len() == 2 { 13. } else { 8. };
+                        canvas.text(
+                            label,
+                            NSPoint::new(x + 2. + label_width / 2., y),
+                            label_width,
+                            size,
+                            palette.muted,
+                            TextAlign::Center,
+                        );
+                        label_width + 2.
                     };
-                    let size = if self.paired { 8.5 } else { 10. };
-                    canvas.text(
-                        label,
-                        NSPoint::new(x + offset + 4., y),
-                        8.,
-                        size,
-                        tint,
-                        true,
-                    );
                     canvas.text(
                         &smol_str::format_smolstr!("{reading}"),
-                        NSPoint::new(x + (width + offset + 6.) / 2., y),
-                        width - offset - 10.,
+                        NSPoint::new(x + (width + prefix) / 2., y),
+                        width - prefix,
                         size,
                         palette.text,
-                        true,
+                        TextAlign::Center,
                     );
                 }
             } else {
@@ -256,7 +287,7 @@ impl Strip {
                     width - 7.,
                     8.5,
                     palette.muted,
-                    true,
+                    TextAlign::Center,
                 );
                 canvas.text(
                     &smol_str::format_smolstr!("{reading}"),
@@ -264,7 +295,7 @@ impl Strip {
                     width - 7.,
                     10.,
                     palette.text,
-                    true,
+                    TextAlign::Center,
                 );
             }
             x += width;

@@ -3,7 +3,7 @@ mod menu_bar;
 
 use std::error::Error;
 
-use statwisp::{runtime::Runtime, settings::Metric, view::View};
+use statwisp::{i18n::Labels, runtime::Runtime, settings::Metric, view::View};
 use tray_icon::{
     TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
@@ -75,31 +75,36 @@ pub(super) struct Tray {
     traffic: MenuItem,
     overlay: MenuItem,
     pause: MenuItem,
+    restore: MenuItem,
+    settings: MenuItem,
+    quit: MenuItem,
+    #[cfg(target_os = "macos")]
+    metrics: MenuItem,
     #[cfg(target_os = "macos")]
     menu_bar: menu_bar::MenuBar,
     #[cfg(target_os = "macos")]
     compact: tray_icon::menu::CheckMenuItem,
     overlay_label: &'static str,
-    paused: bool,
+    pause_label: &'static str,
     last: Option<View>,
 }
 
 impl Tray {
-    pub fn new() -> Result<Self, Box<dyn Error>> {
+    pub fn new(labels: &Labels) -> Result<Self, Box<dyn Error>> {
         let summary = MenuItem::new("StatWisp", false, None);
         let graphics = MenuItem::new("GPU", false, None);
         let disk = MenuItem::new("Disk", false, None);
         let traffic = MenuItem::new("Starting", false, None);
-        let overlay = MenuItem::with_id("overlay", "Show overlay", true, None);
-        let pause = MenuItem::with_id("pause", "Pause sampling", true, None);
+        let overlay = MenuItem::with_id("overlay", labels.show_overlay, true, None);
+        let pause = MenuItem::with_id("pause", labels.pause, true, None);
         #[cfg(target_os = "macos")]
-        let compact = tray_icon::menu::CheckMenuItem::with_id(
-            "compact",
-            "Compact menu bar",
-            true,
-            false,
-            None,
-        );
+        let compact =
+            tray_icon::menu::CheckMenuItem::with_id("compact", labels.compact, true, false, None);
+        let restore = MenuItem::with_id("restore", labels.restore, true, None);
+        let settings = MenuItem::with_id("settings", labels.open_settings, true, None);
+        let quit = MenuItem::with_id("quit", labels.quit, true, None);
+        #[cfg(target_os = "macos")]
+        let metrics = MenuItem::with_id("metrics", labels.open_metrics, true, None);
         let menu = Menu::with_items(&[
             &summary,
             &graphics,
@@ -109,13 +114,13 @@ impl Tray {
             &overlay,
             #[cfg(target_os = "macos")]
             &compact,
-            &MenuItem::with_id("restore", "Restore interaction", true, None),
+            &restore,
             &pause,
             #[cfg(target_os = "macos")]
-            &MenuItem::with_id("metrics", "Metrics…", true, None),
-            &MenuItem::with_id("settings", "Settings…", true, None),
+            &metrics,
+            &settings,
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id("quit", "Quit", true, None),
+            &quit,
         ])?;
         let builder = TrayIconBuilder::new().with_id("StatWisp");
         #[cfg(not(target_os = "macos"))]
@@ -133,14 +138,30 @@ impl Tray {
             traffic,
             overlay,
             pause,
+            restore,
+            settings,
+            quit,
+            #[cfg(target_os = "macos")]
+            metrics,
             #[cfg(target_os = "macos")]
             menu_bar: menu_bar::MenuBar::default(),
             #[cfg(target_os = "macos")]
             compact,
-            overlay_label: "Show overlay",
-            paused: false,
+            overlay_label: labels.show_overlay,
+            pause_label: labels.pause,
             last: None,
         })
+    }
+
+    pub fn set_language(&self, labels: &Labels) {
+        self.restore.set_text(labels.restore);
+        self.settings.set_text(labels.open_settings);
+        self.quit.set_text(labels.quit);
+        #[cfg(target_os = "macos")]
+        {
+            self.metrics.set_text(labels.open_metrics);
+            self.compact.set_text(labels.compact);
+        }
     }
 
     pub fn update(
@@ -150,24 +171,26 @@ impl Tray {
         runtime: &Runtime,
         failed: bool,
     ) -> tray_icon::Result<()> {
+        let labels = runtime.settings().draft().language.labels();
         let overlay_label = if failed {
-            "Overlay failed · Retry"
+            labels.retry_overlay
         } else if visible {
-            "Hide overlay"
+            labels.hide_overlay
         } else {
-            "Show overlay"
+            labels.show_overlay
         };
         if self.overlay_label != overlay_label {
             self.overlay.set_text(overlay_label);
             self.overlay_label = overlay_label;
         }
-        if self.paused != runtime.paused() {
-            self.paused = runtime.paused();
-            self.pause.set_text(if self.paused {
-                "Resume sampling"
-            } else {
-                "Pause sampling"
-            });
+        let pause_label = if runtime.paused() {
+            labels.resume
+        } else {
+            labels.pause
+        };
+        if self.pause_label != pause_label {
+            self.pause.set_text(pause_label);
+            self.pause_label = pause_label;
         }
         #[cfg(target_os = "macos")]
         {
@@ -183,10 +206,12 @@ impl Tray {
         }
         let changed =
             |metrics: &[Metric]| last.is_none_or(|old| !old.matches_metrics(view, metrics));
-        let summary_changed = changed(&[Metric::Cpu, Metric::Ram]);
+        let summary_changed =
+            changed(&[Metric::Cpu, Metric::Ram, Metric::CpuFreq, Metric::CpuPower]);
         let traffic_changed = changed(&[Metric::Download, Metric::Upload]);
-        let graphics_changed = changed(&[Metric::Gpu, Metric::Vram]);
-        let disk_changed = changed(&[Metric::Read, Metric::Write]);
+        let graphics_changed =
+            changed(&[Metric::Gpu, Metric::Vram, Metric::GpuFreq, Metric::GpuPower]);
+        let disk_changed = changed(&[Metric::DiskActivity, Metric::Read, Metric::Write]);
         if summary_changed || traffic_changed || cfg!(target_os = "macos") {
             let summary = view.summary();
             let traffic = view.traffic();
@@ -245,7 +270,7 @@ fn icon(level: Option<u8>) -> tray_icon::Icon {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn app_menu() -> Result<Menu, Box<dyn Error>> {
+pub(super) fn app_menu(labels: &Labels) -> Result<Menu, Box<dyn Error>> {
     use tray_icon::menu::{
         Submenu,
         accelerator::{Accelerator, Code, Modifiers},
@@ -255,11 +280,16 @@ pub(super) fn app_menu() -> Result<Menu, Box<dyn Error>> {
         "StatWisp",
         true,
         &[
-            &MenuItem::with_id("restore", "Restore Interaction", true, None),
-            &MenuItem::with_id("metrics", "Metrics…", true, None),
-            &MenuItem::with_id("settings", "Settings…", true, shortcut(Code::Comma)),
+            &MenuItem::with_id("restore", labels.restore_app, true, None),
+            &MenuItem::with_id("metrics", labels.open_metrics, true, None),
+            &MenuItem::with_id(
+                "settings",
+                labels.open_settings,
+                true,
+                shortcut(Code::Comma),
+            ),
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id("quit", "Quit StatWisp", true, shortcut(Code::KeyQ)),
+            &MenuItem::with_id("quit", labels.quit_app, true, shortcut(Code::KeyQ)),
         ],
     )?;
     let menu = Menu::with_items(&[&app])?;

@@ -6,10 +6,10 @@ StatWisp is a desktop system monitor for macOS, Windows and Linux, built with Ru
 
 | macOS | Windows |
 | :---: | :---: |
-| <img src="docs/images/macos-overlay.png" width="358" alt="Mac overlay with GPU usage and shared memory"> | ![Windows overlay with GPU usage and dedicated video memory](docs/images/windows-overlay.png) |
-| <img src="docs/images/macos-menu-bar.png" width="317" alt="Live readings in the macOS menu bar"> | ![Live readings beside the Windows notification area](docs/images/windows-taskbar.png) |
+| <img src="docs/images/macos-overlay.png" width="358" alt="Mac overlay with GPU usage and shared memory"> | ![Windows overlay with GPU usage and dedicated video memory](docs/images/windows-overlay-default.png) |
+| <img src="docs/images/macos-menu-bar.png" width="317" alt="Live readings in the macOS menu bar"> | ![Live readings beside the Windows notification area](docs/images/windows-taskbar-default.png) |
 
-Track CPU, RAM, GPU, graphics memory, disk reads and writes, and download and upload speeds. Choose which readings to show and in what order. StatWisp samples local counters once a second by default and keeps no sample history.
+The default view shows download and upload speeds, CPU, RAM, GPU, graphics memory and disk activity. Add disk transfer rates or CPU and GPU frequency and power where supported. Choose which readings to show and in what order. StatWisp samples local counters once a second by default and keeps no sample history. Menus and settings default to English. Metric labels always use English. Switch to Simplified or Traditional Chinese in [Settings](docs/usage.md#settings).
 
 ## Platform status
 
@@ -29,10 +29,10 @@ Install [rustup](https://rustup.rs/). The [toolchain file](rust-toolchain.toml) 
 
 - **macOS** requires Xcode and its Swift compiler.
 - **Windows** requires the MSVC toolchain and Windows SDK.
-- **Linux** uses Cairo with X11 or Wayland. On Ubuntu, install the following build and runtime dependencies.
+- **Linux** uses Pango and Cairo with X11 or Wayland. On Ubuntu, install the following build and runtime dependencies.
 
 ```sh
-sudo apt install build-essential pkg-config libcairo2-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev \
+sudo apt install build-essential pkg-config libcairo2-dev libpango1.0-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev \
   libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
 ```
 
@@ -78,7 +78,7 @@ On first launch, StatWisp uses the [built-in defaults](config/statwisp.example.t
 
 ### Check readings without a desktop session
 
-The probe takes two samples, prints one line and exits without writing settings. Run it with the defaults or pass a TOML file.
+The probe takes two samples, prints the readings and exits without writing settings. Run it with the defaults or pass a TOML file.
 
 ```sh
 cargo run --locked --example probe

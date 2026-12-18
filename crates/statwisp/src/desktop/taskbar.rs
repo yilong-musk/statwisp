@@ -137,15 +137,18 @@ impl Strip {
                 if metric.is_network() {
                     let row = h / column.len() as i32;
                     for (i, &m) in column.iter().enumerate() {
-                        let (arrow, tint) = if m == Metric::Download {
-                            ("↓", palette.accent)
+                        let tint = if m == Metric::Download {
+                            palette.accent
                         } else {
-                            ("↑", palette.upload)
+                            palette.upload
                         };
                         let y = i as i32 * row;
-                        f.text(Rect(x, y, 10, row), arrow, 12, tint);
+                        let top = y + (row - 13) / 2;
+                        for Rect(dx, dy, w, h) in super::network_arrow(m, 5, 7) {
+                            f.fill(Rect(x + 6 + dx, top + dy, w, h), tint);
+                        }
                         f.text(
-                            Rect(x + 10, y, width - 10, row),
+                            Rect(x + 14, y, width - 14, row),
                             &self.view.meter(m).to_string(),
                             10,
                             palette.text,

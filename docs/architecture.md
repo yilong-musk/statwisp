@@ -4,11 +4,11 @@
 
 ## What the user sees
 
-The default starts with the native status item and a 300 × 116 overlay with all eight readings. A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) offers pause or resume, metric editing, settings and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar readings and tray icon share two visibility switches. The overlay switch requires a working status item. Both switches save immediately, preserving pending edits in Settings. The taskbar readings and tray icon open the menu in a separate popup. Left-clicking the tray icon opens its native menu with detailed readings and recovery controls.
+The default starts with the native status item and a 253 × 116 overlay with two network rates and five meters. A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) offers pause or resume, metric editing, settings and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar readings and tray icon share two visibility switches. The overlay switch requires a working status item. Both switches save immediately, preserving pending edits in Settings. The taskbar readings and tray icon open the menu in a separate popup. Left-clicking the tray icon opens its native menu with detailed readings and recovery controls.
 
-[Overlay on Windows](images/windows-overlay.png) · [Right-click menu](images/windows-menu.png)
+[Overlay on Windows](images/windows-overlay-default.png) · [Right-click menu](images/windows-menu.png)
 
-The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default. The status menu and overlay menu can switch to a template CPU icon and back. These shortcuts save only the compact preference and synchronize it with an open Settings draft. The menu and tooltip retain all eight readings.
+The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default. The status menu and overlay menu can switch to a template CPU icon and back. These shortcuts save only the compact preference and synchronize it with an open Settings draft. The menu and Mac tooltip show the default readings, both disk rates and available selected sensors.
 
 On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows the selected metrics independently of overlay visibility. The strip shares the overlay’s direction arrows, meter order and segment colors. It adapts contrast to the Windows system theme and combines adjacent segments in pairs on short taskbars. It uses the same commands as the tray. The taskbar has its own window handle and never writes overlay placement.
 
@@ -48,14 +48,16 @@ The [panel](../crates/statwisp/src/desktop/panel.rs) lays out controls and meter
 
 ## Measurement contract
 
-A snapshot carries a monotonic `Instant`, optional CPU, RAM and GPU percentages, graphics memory usage and its meter reference in bytes, and optional disk and network rates in bytes per second. All desktop views use the same snapshot and formatting rules. Convert bytes per second to binary units at display time. The command-line probe prints raw B/s.
+A snapshot carries a monotonic `Instant`, optional CPU, RAM and GPU percentages, graphics memory usage and its meter reference in bytes, optional disk activity and transfer rates, and optional CPU and GPU frequency (MHz) and power (W). All desktop views use the same snapshot and formatting rules. Convert bytes per second to binary units at display time. The command-line probe prints raw B/s.
 
 | Input | Rule | Missing or discontinuous data |
 | --- | --- | --- |
 | CPU | On Windows with fewer than 64 available logical processors, compute busy time from changes in idle, kernel and user times. Other configurations use the aggregate from `sysinfo`. Display 0–100%. | Suppress the first result, invalid deltas, non-finite values and samples outside the timing window. |
 | RAM | Compute 100 × used bytes / total bytes. | A zero denominator or missing system source yields `None`. |
 | GPU | Windows uses NVAPI for a single supported NVIDIA GPU. Other Windows configurations and Linux read utilization and used/total VRAM on NVML device 0. On Apple silicon, use the IOAccelerator utilization and in-use system memory counters. Physical RAM sets the scale for the Shared meter. | Each reading can be missing independently. Omit VRAM if the total is zero or used exceeds total. |
-| Disk | Divide cumulative byte deltas by actual elapsed seconds. On macOS, use IOBlockStorageDriver registry IDs, excluding virtual interfaces. Each device counts once across all APFS volumes, even when unmounted. Linux counts mounted devices once by device ID, falling back to the mount source when the ID is unavailable. Windows uses mounted volumes. | Keep idle devices on macOS. Skip volumes with two zero counters elsewhere. A device set change or counter reset invalidates one interval. |
+| CPU and GPU sensors | Poll selected sensors on the worker. Convert package energy deltas to watts using the meter interval when available. | Ignore invalid energy deltas and leave unsupported readings empty. |
+| Disk activity | Use the largest per-device busy fraction. Windows uses elapsed time minus idle time, Linux uses block device I/O time and macOS sums read and write durations. | Skip new and reset counters. Clamp overlapping I/O to 100%. |
+| Disk rates | Divide cumulative byte deltas by actual elapsed seconds. On macOS, use IOBlockStorageDriver registry IDs, excluding virtual interfaces. Each device counts once across all APFS volumes, even when unmounted. Linux counts mounted devices once by device ID, falling back to the mount source when the ID is unavailable. Windows uses mounted volumes. | Keep idle devices on macOS. Skip volumes with two zero counters elsewhere. A device set change or counter reset invalidates one interval. |
 | Network | For each selected interface, subtract previous cumulative counts, sum deltas, divide by actual elapsed seconds. | Empty, renamed, added, removed or reset counters invalidate one interval. Preserve a genuine zero. |
 | Timing | Take a fresh baseline after reconfiguration or resume. | Ignore CPU, disk and network deltas below the library minimum or above three configured periods. RAM, GPU and VRAM can still update. |
 
@@ -74,7 +76,7 @@ The [desktop binary](../crates/statwisp/src/desktop/mod.rs) owns the native adap
 ## Runtime protocol for the desktop
 
 1. Run the `winit` event loop on the main thread. Install menu callbacks before registering the status item. Open the panel when requested, when startup settings fail validation or when the status item is unavailable.
-2. Create the sampler on its worker. Collect all metrics for a registered tray or the command-line probe. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Application resume and changes to sampling reset the active baseline.
+2. Create the sampler on its worker. Collect the default readings, disk transfer rates and selected sensors for a registered tray. The command-line probe requests every metric. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Application resume and changes to sampling reset the active baseline.
 3. Replace the latest update under a short-lived mutex. Send `SampleReady` only when the slot was empty. Post after unlocking. Stop the worker if delivery fails.
 4. The main thread awaits a typed event or the stale deadline. The receiver takes the newest sample under the same lock. It formats a shared `View` after unlocking. Menu and window commands use the event channel directly and never overwrite one another.
 5. Mark readings stale after three periods even when the worker stops. Pausing removes the deadline. A missing provider leaves the other metrics live.
@@ -89,7 +91,8 @@ The [example](../config/statwisp.example.toml) sets the built-in defaults for bo
 
 | Key | Default | Policy |
 | --- | --- | --- |
-| `metrics` | All eight in the example order | Optional ordered array of unique keys from `download`, `upload`, `cpu`, `ram`, `gpu`, `vram`, `read`, `write`. At least one entry is required. |
+| `language` | `"en"` | Optional desktop language. Choose `"en"`, `"zh-CN"` or `"zh-TW"`. |
+| `metrics` | `download`, `upload`, `cpu`, `ram`, `gpu`, `vram`, `disk_activity` | Optional ordered array of unique keys. Also accepts `read`, `write`, `cpu_freq`, `cpu_power`, `gpu_freq` and `gpu_power`. At least one entry is required. |
 | `sampling.interval_ms` | 1000 | Integer from 500 through 10000. Reset the baseline on change. |
 | `sampling.interfaces` | `[]` | Array of exact, nonblank interface names. An empty list selects all. |
 | `taskbar.visible` | true | Show readings beside the Windows notification area when space permits. Other platforms preserve this value. |
@@ -100,7 +103,9 @@ The [example](../config/statwisp.example.toml) sets the built-in defaults for bo
 | `macos.compact_menu_bar` | false | Replace live columns with a CPU icon and retain the tooltip and readings menu. |
 | `overlay.opacity_percent` | 80 | Integer from 20 through 100. Applies to the monitor window where supported. |
 | `overlay.skin` | `"classic"` | Use `"classic"` or `"graphite"`. Older files open in Classic until a skin is saved. |
-| `overlay.size` | `"medium"` | Select `"small"` (248 × 100), `"medium"` (300 × 116) or `"large"` (352 × 136) in logical pixels with the default metrics. Width adapts to the selection. Settings and confirmation windows have independent sizes. |
+| `overlay.size` | `"medium"` | Select `"small"` (209 × 100), `"medium"` (253 × 116) or `"large"` (297 × 136) in logical pixels with the default metrics. Width adapts to the selection. Settings and confirmation windows have independent sizes. |
+
+The [localized UI glossaries](../crates/statwisp/locales) document the interface strings for each language. The build generates a Rust struct from the English keys and initializes it for each language. Missing, extra and empty translations fail the build. The desktop embeds all three glossaries and refreshes cached labels on a language change, even while sampling is paused.
 
 Default file locations use the current user's configuration directory.
 

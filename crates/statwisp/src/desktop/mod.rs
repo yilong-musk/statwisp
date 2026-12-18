@@ -78,14 +78,27 @@ fn columns(metrics: &[Metric]) -> impl Iterator<Item = (&[Metric], i32)> {
         .chunk_by(|a, b| a.is_network() && b.is_network())
         .map(|column| {
             let width = match column[0] {
-                Metric::Download | Metric::Upload => 42,
+                Metric::Download | Metric::Upload => 46,
                 Metric::Cpu | Metric::Ram | Metric::Gpu => 25,
                 Metric::Vram => 33,
-                Metric::Read | Metric::Write => 29,
+                Metric::Read | Metric::Write | Metric::DiskActivity => 29,
+                Metric::CpuFreq | Metric::CpuPower | Metric::GpuFreq | Metric::GpuPower => 34,
             };
             (column, width)
         })
 }
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn network_arrow(metric: Metric, radius: i32, stem: i32) -> impl Iterator<Item = panel::Rect> {
+    use panel::Rect;
+    let down = metric == Metric::Download;
+    let shaft = Rect(-1, if down { 0 } else { radius + 1 }, 3, stem);
+    std::iter::once(shaft).chain((0..=radius).map(move |i| {
+        let y = if down { stem + radius - i } else { i };
+        Rect(-i, y, i * 2 + 1, 1)
+    }))
+}
+
 enum Event {
     SampleReady,
     Command(Command),
@@ -263,8 +276,17 @@ impl Desktop {
         }
         Ok(())
     }
+
+    #[cfg(target_os = "macos")]
+    fn install_app_menu(&mut self) {
+        match tray::app_menu(self.runtime.settings().draft().language.labels()) {
+            Ok(menu) => self.app_menu = Some(menu),
+            Err(e) => eprintln!("App menu unavailable: {e}"),
+        }
+    }
+
     fn register(&mut self) {
-        match Tray::new() {
+        match Tray::new(self.runtime.settings().draft().language.labels()) {
             Ok(tray) => self.tray = Some(tray),
             Err(e) => eprintln!("Status item unavailable: {e}"),
         }
@@ -378,7 +400,13 @@ impl Desktop {
                 break;
             }
         }
-        match Native::open(el, "StatWisp Menu", size, Some(pos), Options::default()) {
+        match Native::open(
+            el,
+            self.runtime.settings().draft().language.labels().menu_title,
+            size,
+            Some(pos),
+            Options::default(),
+        ) {
             Ok(native) => {
                 native.window.focus_window();
                 self.menu = Some((native, menu));
@@ -508,10 +536,15 @@ impl Desktop {
                     native.window.focus_window();
                     return;
                 }
-                let size = LogicalSize::new(344, 438);
+                let size = LogicalSize::new(344, panel::METRICS_HEIGHT as u32);
                 match Native::open(
                     el,
-                    "StatWisp Metrics",
+                    self.runtime
+                        .settings()
+                        .draft()
+                        .language
+                        .labels()
+                        .metrics_title,
                     size,
                     self.placement.resolve(size, el),
                     Options::default(),
@@ -551,13 +584,27 @@ impl Desktop {
                         self.error = None;
                         self.metric_error = None;
                         self.force_interactive = false;
-                        self.editor = Some(Editor::new(
-                            &settings,
-                            &self.path,
-                            if saving { "Saved" } else { "Reloaded" },
-                        ));
+                        let labels = settings.draft().language.labels();
+                        let notice = if saving {
+                            labels.saved
+                        } else {
+                            labels.reloaded
+                        };
+                        self.editor = Some(Editor::new(&settings, &self.path, notice));
+                        let language_changed =
+                            settings.draft().language != self.runtime.settings().draft().language;
                         self.runtime.configure(settings);
+                        if language_changed {
+                            if let Some(tray) = &self.tray {
+                                tray.set_language(labels);
+                            }
+                            #[cfg(target_os = "macos")]
+                            self.install_app_menu();
+                        }
                         if let Some(native) = &self.metrics {
+                            if language_changed {
+                                native.window.set_title(labels.metrics_title);
+                            }
                             native.window.request_redraw();
                         }
                     }
@@ -581,10 +628,7 @@ impl ApplicationHandler<Event> for Desktop {
         self.initialized = true;
         tray::install_handlers(&self.proxy);
         #[cfg(target_os = "macos")]
-        match tray::app_menu() {
-            Ok(menu) => self.app_menu = Some(menu),
-            Err(e) => eprintln!("App menu unavailable: {e}"),
-        }
+        self.install_app_menu();
         #[cfg(all(target_os = "linux", feature = "x11"))]
         {
             use winit::platform::x11::ActiveEventLoopExtX11;
@@ -644,6 +688,13 @@ impl ApplicationHandler<Event> for Desktop {
         {
             match event {
                 WindowEvent::RedrawRequested => native.draw(|f| menu.draw(f, p)),
+                // X11 reports the initial focus state before the window manager activates the popup.
+                #[cfg(all(target_os = "linux", feature = "x11"))]
+                WindowEvent::Focused(true) => menu.was_focused = true,
+                #[cfg(all(target_os = "linux", feature = "x11"))]
+                WindowEvent::Focused(false)
+                    if !menu.was_focused
+                        && winit::platform::x11::ActiveEventLoopExtX11::is_x11(el) => {}
                 // AppKit can queue the initial focus loss before the popup becomes key.
                 #[cfg(target_os = "macos")]
                 WindowEvent::Focused(false) if native.window.has_focus() => {}
@@ -706,9 +757,7 @@ impl ApplicationHandler<Event> for Desktop {
             && native.window.id() == id
         {
             if matches!(event, WindowEvent::RedrawRequested) {
-                native.draw(|f| {
-                    f.metrics(p, &settings.draft().metrics, self.metric_error.as_deref())
-                });
+                native.draw(|f| f.metrics(p, settings.draft(), self.metric_error.as_deref()));
             } else if let Some(cmd) = native.input(event) {
                 match cmd {
                     Command::Back | Command::Close | Command::Done => self.metrics = None,
@@ -739,7 +788,7 @@ impl ApplicationHandler<Event> for Desktop {
                             );
                         }
                     }
-                    Page::ConfirmQuit => f.confirm(p),
+                    Page::ConfirmQuit => f.confirm(p, settings.draft().language.labels()),
                 });
             } else if let Some(cmd) = native.input(event) {
                 match cmd {

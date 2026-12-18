@@ -12,8 +12,17 @@ pub struct Snapshot {
     pub memory_percent: Option<f32>,
     pub network: Option<Rates>,
     pub disk: Option<Rates>,
+    pub disk_activity: Option<f32>,
+    pub cpu_sensors: Sensors,
+    pub gpu_sensors: Sensors,
     pub gpu_percent: Option<f32>,
     pub vram: Option<VideoMemory>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sensors {
+    pub frequency_mhz: Option<f32>,
+    pub power_w: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug)]
