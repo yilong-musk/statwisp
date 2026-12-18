@@ -688,15 +688,14 @@ impl ApplicationHandler<Event> for Desktop {
         }
         #[cfg(target_os = "windows")]
         if let Some(strip) = &mut self.taskbar.window
-            && strip.native.window.id() == id
+            && (strip.native.window.id() == id || strip.input.window.id() == id)
         {
             match event {
                 WindowEvent::Destroyed => self.taskbar.window = None,
-                WindowEvent::RedrawRequested => strip.draw(),
+                WindowEvent::RedrawRequested if strip.native.window.id() == id => strip.draw(),
+                WindowEvent::RedrawRequested => {}
                 other => {
-                    if let Some(cmd @ (Command::Menu(_) | Command::ToggleOverlay)) =
-                        strip.native.input(other)
-                    {
+                    if let Some(cmd @ Command::Menu(_)) = strip.native.input(other) {
                         self.command(el, cmd);
                     }
                 }

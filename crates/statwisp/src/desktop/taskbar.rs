@@ -1,6 +1,6 @@
 mod shell;
 use super::{
-    Command, Event, Native, Options, Proxy, columns, gdi,
+    Event, Native, Options, Proxy, columns, gdi,
     panel::{Palette, Rect},
 };
 pub(super) use shell::Space;
@@ -22,6 +22,7 @@ pub(super) struct Taskbar {
 
 pub(super) struct Strip {
     pub native: Native,
+    pub input: Native,
     slot: shell::Slot,
     view: View,
     metrics: Vec<Metric>,
@@ -65,7 +66,11 @@ impl Taskbar {
         let skin = settings.overlay().skin;
         if let Some(strip) = &mut self.window {
             if strip.slot != slot
-                && let Err(e) = space.position(&slot, &strip.native.renderer.hwnd)
+                && let Err(e) = space.position(
+                    &slot,
+                    &strip.native.renderer.hwnd,
+                    &strip.input.renderer.hwnd,
+                )
             {
                 eprintln!("Cannot position taskbar: {e}");
                 self.window = None;
@@ -88,21 +93,20 @@ impl Taskbar {
             strip: true,
             ..Default::default()
         };
-        match Native::open(
-            el,
-            "StatWisp Taskbar",
-            LogicalSize::new(width as u32, 40),
-            None,
-            options,
-        ) {
-            Ok(native) => {
-                if let Err(e) = space.position(&slot, &native.renderer.hwnd) {
+        let open =
+            |title| Native::open(el, title, LogicalSize::new(width as u32, 40), None, options);
+        match open("StatWisp Taskbar")
+            .and_then(|native| open("StatWisp Taskbar Input").map(|input| (native, input)))
+        {
+            Ok((native, input)) => {
+                if let Err(e) = space.position(&slot, &native.renderer.hwnd, &input.renderer.hwnd) {
                     eprintln!("Cannot attach taskbar: {e}");
                     return;
                 }
                 native.window.request_redraw();
                 self.window = Some(Strip {
                     native,
+                    input,
                     slot,
                     view,
                     skin,
@@ -123,7 +127,6 @@ impl Strip {
         self.native.draw(|f| {
             let full = Rect(0, 0, w, h);
             f.fill(Rect(0, 0, w + 1, h + 1), gdi::KEY);
-            f.hits.push((full, Command::ToggleOverlay));
             if let Some(state) = self.view.taskbar_status(w as f32) {
                 f.text(full, &state, 11, palette.text);
                 return;

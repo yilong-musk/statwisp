@@ -265,22 +265,31 @@ impl Space {
         })
     }
 
-    pub(super) fn position(&self, slot: &Slot, window: &HWND) -> win::SysResult<()> {
+    pub(super) fn position(
+        &self,
+        slot: &Slot,
+        readings: &HWND,
+        input: &HWND,
+    ) -> win::SysResult<()> {
+        // Color-keyed gaps pass clicks to Explorer. Cover the strip with a hit surface at minimum nonzero alpha.
+        self.place(slot, readings, 255, co::LWA::COLORKEY)?;
+        self.place(slot, input, 1, co::LWA::ALPHA)
+    }
+
+    fn place(&self, slot: &Slot, window: &HWND, alpha: u8, mode: co::LWA) -> win::SysResult<()> {
         let origin = self.bar.ScreenToClient(POINT::with(slot.x, slot.y))?;
         let mut flags = co::SWP::NOACTIVATE;
         if window.GetParent().as_ref() != Ok(&self.bar) {
             // Keep the readings above the taskbar even when Explorer raises it.
             window.set_style((window.style() & !(co::WS::CAPTION | co::WS::POPUP)) | co::WS::CHILD);
-            window.set_style_ex(window.style_ex() | co::WS_EX::NOACTIVATE);
+            window.set_style_ex(
+                window.style_ex() | co::WS_EX::NOACTIVATE | co::WS_EX::NOPARENTNOTIFY,
+            );
             win::SetLastError(co::ERROR::SUCCESS);
             window.SetParent(&self.bar)?;
             // Explorer resets the layered surface when the window becomes a child.
             window.set_style_ex(window.style_ex() | co::WS_EX::LAYERED);
-            window.SetLayeredWindowAttributes(
-                super::gdi::color(super::gdi::KEY),
-                255,
-                co::LWA::COLORKEY,
-            )?;
+            window.SetLayeredWindowAttributes(super::gdi::color(super::gdi::KEY), alpha, mode)?;
             flags |= co::SWP::SHOWWINDOW | co::SWP::FRAMECHANGED;
         }
         window.SetWindowPos(

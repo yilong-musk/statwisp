@@ -14,7 +14,7 @@ On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows t
 
 The [Windows taskbar observer](../crates/statwisp/src/desktop/taskbar/shell.rs) checks shell geometry and full-screen coverage every second, or every three seconds while paused. It coalesces UI Automation structure changes and scans button bounds when the layout changes. A ten-second rescan catches missed notifications. If the subscription fails, the observer scans on each check.
 
-Each Windows renderer retains one GDI bitmap, the previous drawing commands, fonts and brushes. With a stable layout it repaints only changed rectangles, including any overlapping layers. A size, scale or layout change triggers a full repaint. Every paint request still copies the complete bitmap to the window so exposed areas are restored. The taskbar window enables color-key transparency after joining the shell. Hiding the last window drops its drawing resources immediately. The status icon and sampler can run alone.
+Each Windows renderer retains one GDI bitmap, the previous drawing commands, fonts and brushes. With a stable layout it repaints only changed rectangles, including any overlapping layers. A size, scale or layout change triggers a full repaint. Every paint request still copies the complete bitmap to the window so exposed areas are restored. The taskbar readings use color-key transparency. Windows passes clicks on those transparent pixels to Explorer, so a second window at 1/255 opacity covers the same rectangle and routes clicks to the strip. Both windows move and hide together. Hiding the last window drops its drawing resources immediately. The status icon and sampler can run alone.
 
 ## Ownership and dependency direction
 

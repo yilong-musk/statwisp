@@ -68,7 +68,7 @@ Right-click the overlay to open the menu. On macOS, **⌘,** opens Settings and 
 | Task | Action |
 | --- | --- |
 | Move the overlay | Drag its header. |
-| Show or hide the overlay | Click the macOS menu bar readings or Windows taskbar widget. Right-click either for more controls. |
+| Show or hide the overlay | On Windows, right-click the taskbar readings and toggle **Overlay**. On macOS, click the menu bar readings. |
 | Choose and reorder readings | Open [Metrics…](docs/usage.md#choose-and-order-metrics). Changes save immediately. |
 | Change appearance or sampling | Open [Settings…](docs/usage.md#settings), adjust the skin, size, opacity, interval or network interfaces, then choose **Save**. |
 | Pause or resume | Choose **Pause sampling** or **Resume sampling** from the menu. |
