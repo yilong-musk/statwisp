@@ -1,4 +1,5 @@
 use super::{Command, Frame, Palette, Rect};
+use crate::updater::CURRENT;
 use std::path::Path;
 
 use statwisp::i18n::Language;
@@ -37,7 +38,7 @@ pub(in crate::desktop) struct Editor {
 }
 
 impl Editor {
-    pub const HEIGHT: i32 = if cfg!(target_os = "macos") { 617 } else { 559 };
+    pub const HEIGHT: i32 = if cfg!(target_os = "macos") { 650 } else { 592 };
 
     pub fn new(settings: &Settings, path: &Path, notice: &'static str) -> Self {
         let mut interfaces = settings.interfaces().to_vec();
@@ -192,7 +193,15 @@ impl Editor {
             Command::Metrics,
             false,
         );
-        let mut y = 266;
+        label(f, 266, &format!("StatWisp v{CURRENT}"));
+        f.button(
+            p,
+            Rect(220, 266, 180, 26),
+            labels.check_updates,
+            Command::CheckUpdates,
+            false,
+        );
+        let mut y = 299;
         let mut toggle = |title: &str, enabled, edit| {
             f.label(Rect(16, y, 304, 24), title, 13, p.text);
             f.button(
