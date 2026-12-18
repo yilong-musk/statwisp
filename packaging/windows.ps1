@@ -30,15 +30,32 @@ try {
     Expand-Archive -Path $archive -DestinationPath "$stage/portable"
     Test-StatWisp "$stage/portable/statwisp.exe"
 
-    $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-    if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
-    & $compiler "/DAppVersion=$version" 'packaging/windows.iss'
+    $nsis = "$stage/nsis.zip"
+    curl.exe -fsSL --retry 3 -o $nsis 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+    if ((Get-FileHash $nsis -Algorithm SHA256).Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') {
+        throw 'NSIS archive checksum mismatch'
+    }
+    Expand-Archive -Path $nsis -DestinationPath $stage
+    & "$stage/nsis-3.13/makensis.exe" /WX "/DAppVersion=$version" 'packaging/windows.nsi'
+    $setup = "$out/$name-setup.exe"
+    Get-Item 'target/release/statwisp.exe', $archive, $setup | Select-Object Name, Length
     if (!$TestInstall) { return }
-    $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
-    Invoke-CheckedProcess "$out/$name-setup.exe" "$silent /DIR=`"$stage\installed`""
-    Test-StatWisp "$stage/installed/statwisp.exe"
-    Invoke-CheckedProcess "$stage/installed/unins000.exe" $silent
-    if (Test-Path "$stage/installed/statwisp.exe") { throw 'Uninstall left the executable behind' }
+
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\StatWisp_is1'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'StatWisp.lnk'
+    if ((Test-Path $key) -or (Test-Path $shortcut)) {
+        throw 'Run installation checks under a user without an existing StatWisp installation.'
+    }
+    $installed = Join-Path $stage 'StatWisp Test'
+    Invoke-CheckedProcess $setup "/S /D=$installed"
+    Test-StatWisp "$installed/statwisp.exe"
+    if ((Get-ItemPropertyValue $key DisplayVersion) -cne $version -or !(Test-Path $shortcut)) {
+        throw 'Missing or incorrect StatWisp registration'
+    }
+    Invoke-CheckedProcess "$installed/Uninstall StatWisp.exe" "/S _?=$installed"
+    if ((Test-Path "$installed/statwisp.exe") -or (Test-Path $key) -or (Test-Path $shortcut)) {
+        throw 'Uninstall left StatWisp files or registration behind'
+    }
 } finally {
     Remove-Item -Recurse -Force $stage
 }

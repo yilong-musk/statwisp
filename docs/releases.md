@@ -12,6 +12,10 @@ The [Release workflow](../.github/workflows/release.yml) builds five native pack
 
 Each rehearsal and draft checks the locked dependency graph against RustSec with cargo-deny. Vulnerabilities, unsound dependencies and yanked versions block the run. Review the audit job for unmaintained dependencies, which produce warnings.
 
+The [release profile](../Cargo.toml) optimizes for size with `opt-level = "s"`, fat LTO, one code generation unit and stripped symbols. A panic in any release thread aborts the process without running destructors. Check the packaged executable as well as the test suite, since the Rust test harness still unwinds.
+
+The [Windows packaging script](../packaging/windows.ps1) downloads NSIS 3.13 and checks the archive's SHA-256 digest before extracting it. Run `./packaging/windows.ps1 -TestInstall` under a Windows user with no existing StatWisp installation. The [installer](../packaging/windows.nsi) uses solid LZMA compression and installs for the current user. Quit StatWisp before upgrading. An upgrade reuses the registered installation directory and keeps a working Inno Setup uninstaller for the original files. Fresh installations use the NSIS uninstaller. Revisit the upgrade path if the installed file list changes.
+
 The Windows files are unsigned. The Mac app has an ad hoc signature and has not been notarized. The OS may block these downloads. GitHub attestations identify the build source and do not provide platform signing. Include these limitations in the release notes.
 
 On Ubuntu, install the DEB with `sudo apt install ./StatWisp-<version>-linux-x86_64.deb` after substituting the version. The archive runs from its extracted `usr/bin/statwisp` and needs the same system libraries as the DEB, including Cairo and the desktop client libraries. Use the ZIP on Windows by extracting it and launching `statwisp.exe`.
