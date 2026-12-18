@@ -21,7 +21,7 @@ All application logic, UI definitions and target-specific adapters are written i
 
 ## 1. Use an independent measurement layer
 
-Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html) per sampler. Read cumulative network counters to handle timing drift and resets explicitly. On Windows and Linux, keep a long-lived `Disks` instance and refresh only the volume I/O counters. Compute disk activity separately for each physical device.
+Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html) per sampler. Read cumulative network counters to handle timing drift and resets explicitly. On Windows and Linux, keep a long-lived `Disks` instance and refresh only the volume I/O counters. Compute disk activity from the physical disk `_Total` instance on Windows and per device on Linux and macOS.
 
 Windows uses `wmi 0.18.4` for raw physical disk, processor and energy counters. It can read CPU package power from a compatible LibreHardwareMonitor or OpenHardwareMonitor WMI provider. Linux reads block device statistics, hwmon and powercap counters from sysfs. NVML supplies optional NVIDIA graphics clock and power readings on both platforms. If the power query fails, the sampler requests up to three seconds of total power samples and averages the newest second to account for delayed batches. Apple silicon initializes `macmon 0.12.3` on demand for CPU and GPU sensors.
 

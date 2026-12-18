@@ -29,7 +29,7 @@ By default, the overlay keeps download and upload rates in the draggable header.
 - CPU, RAM, GPU and disk activity use ten segments, each covering ten percentage points.
 - On Apple silicon, **Shared** shows GiB of system memory in use by the GPU. The segments show its share of physical RAM. This memory is already part of system usage. Keep the existing `vram` key in your metric list.
 - On Windows and Linux with a supported NVIDIA driver, **VRAM** shows used and total memory on the first GPU. Its segments show the percentage in use.
-- **Disk** shows the percentage of the last interval that the busiest physical disk spent handling I/O. On macOS this estimate can include overlapping requests and stops at 100%.
+- **Disk** shows the percentage of the last interval spent handling I/O. Windows shows average activity across all physical disks, like the **Disk** column header on Task Manager’s **Processes** tab. Linux and macOS show the busiest physical disk. On macOS the estimate can include overlapping requests and stops at 100%.
 - **C.Freq** and **C.Pwr** show CPU frequency and power. The corresponding GPU meters use the **G.** prefix. All segments light at 6 GHz or 250 W for the CPU and 3 GHz or 500 W for the GPU. These scales only control the bars. The numbers can exceed them.
 - Optional disk reads and writes share a logarithmic scale. Idle rates leave all segments dark. The first segment covers up to 4 KiB/s. Each additional segment quadruples the upper bound, reaching 1 GiB/s at ten segments. Higher rates still appear in the numeric readout.
 
