@@ -4,6 +4,20 @@
 
 Drag the header to move the overlay. **Right-click anywhere on the monitor** to pause or resume sampling, open settings, hide the overlay or quit. Select an action with a click or use the arrow keys and Enter. Press Escape or click outside the menu to dismiss it.
 
+## Update StatWisp
+
+Choose **Check for updates…** from the status menu or right-click the overlay. **View release** opens the release notes on GitHub. Save or discard pending settings before choosing **Update and restart**. You can cancel a download until installation begins. If verification or installation fails, choose **Retry** or use **GitHub Releases** to download a package manually.
+
+![Check for updates in the Linux overlay menu](images/linux-updates-menu.png)
+
+**Settings → Check GitHub for updates daily** is off by default. Enabling it allows a check when due and every 24 hours while StatWisp runs. Only newer stable releases are offered. **Later** dismisses the prompt. **Skip version** suppresses automatic prompts for that version. Manual checks still show it. Downloads and installation always require your approval.
+
+- **Windows** updates the registered installation in its original folder, including custom paths. If you moved an installed copy or its registration is missing, run the installer manually to repair it. The portable ZIP includes a `statwisp.portable` marker. Keep it beside `statwisp.exe` in a writable folder. Copies without a matching registration or a portable marker require a manual update. The updater uses system curl, Windows PowerShell and, for ZIPs, tar.
+- **macOS** requires an Apple silicon app in a writable installation folder. Copy the app out of the DMG before updating. A read-only or translocated copy needs manual installation.
+- **Linux** uses system curl. For a DEB installation, PackageKit handles system authorization and installation. Without a compatible PackageKit service, use the [manual DEB instructions](releases.md#packages). For a portable installation, keep the extracted `usr` tree together in a writable directory. The updater replaces the executable.
+
+Source builds and builds without a trusted update key may offer only manual downloads. Older versions without this menu need a one-time manual upgrade.
+
 ## Read the meters
 
 By default, the overlay keeps download and upload rates in the draggable header. The down arrow marks downloads and the up arrow marks uploads. Five vertical meters below the header light up from the bottom and show their readings underneath.

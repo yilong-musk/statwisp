@@ -48,6 +48,7 @@ impl Menu {
         if app.tray.is_some() {
             items.push((labels.hide_overlay, Command::Close, None));
         }
+        items.push((labels.check_updates, Command::CheckUpdates, None));
         items.push((labels.quit, Command::Quit, None));
         Self {
             items,

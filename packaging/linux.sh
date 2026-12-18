@@ -39,7 +39,8 @@ Architecture: amd64
 Maintainer: StatWisp maintainers <32200313+yilong-musk@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: ${deps#shlibs:Depends=}, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libxcb1
+Depends: curl, ${deps#shlibs:Depends=}, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, libxcb1
+Recommends: packagekit
 Homepage: https://github.com/yilong-musk/statwisp
 Description: Desktop system monitor with a floating overlay and tray controls
 CONTROL

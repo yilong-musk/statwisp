@@ -12,6 +12,7 @@ mod placement;
 #[cfg(target_os = "windows")]
 mod taskbar;
 mod tray;
+mod updates;
 mod window;
 #[cfg(all(target_os = "linux", feature = "x11"))]
 mod x11;
@@ -101,6 +102,7 @@ fn network_arrow(metric: Metric, radius: i32, stem: i32) -> impl Iterator<Item =
 
 enum Event {
     SampleReady,
+    Update(updates::Message),
     Command(Command),
     #[cfg(target_os = "linux")]
     StatusHost(bool),
@@ -135,6 +137,8 @@ enum Command {
     Restore,
     Back,
     Settings,
+    CheckUpdates,
+    Update(updates::Action),
     Metrics,
     Metric(MetricEdit),
     Edit(Edit),
@@ -162,7 +166,7 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
     }
     let event_loop = builder.build().map_err(|e| e.to_string())?;
     let proxy = Arc::new(event_loop.create_proxy());
-    let Some(_instance) =
+    let Some(instance) =
         instance::acquire(&proxy).map_err(|e| format!("Session setup failed: {e}"))?
     else {
         return Ok(());
@@ -199,6 +203,7 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
         error,
         view,
         initialized: false,
+        updates: updates::Controller::new(),
         placement: Placement::load(),
         supports_click_through: cfg!(target_os = "macos"),
         force_interactive: false,
@@ -219,6 +224,10 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
         app_menu: None,
     };
     event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
+    drop(instance);
+    if let Some(restart) = app.updates.restart {
+        restart.launch().map_err(|e| e.to_string())?;
+    }
     app.failure.map_or(Ok(()), Err)
 }
 
@@ -229,6 +238,7 @@ struct Desktop {
     error: Option<String>,
     view: View,
     initialized: bool,
+    updates: updates::Controller,
     placement: Placement,
     supports_click_through: bool,
     force_interactive: bool,
@@ -449,7 +459,13 @@ impl Desktop {
 
     fn command(&mut self, el: &ActiveEventLoop, cmd: Command) {
         self.menu = None;
+        if self.updates.installing() && matches!(cmd, Command::Quit | Command::Edit(_)) {
+            self.show_updates(el);
+            return;
+        }
         match cmd {
+            Command::CheckUpdates => self.check_updates(el),
+            Command::Update(action) => self.update_action(action),
             Command::Drag => return,
             Command::Menu(pos) => {
                 self.popup(el, pos);
@@ -612,6 +628,17 @@ impl Desktop {
                 }
             }
         }
+        if let Some(native) = &self.updates.window {
+            native.window.set_title(
+                self.runtime
+                    .settings()
+                    .draft()
+                    .language
+                    .labels()
+                    .update_title,
+            );
+            native.request_redraw();
+        }
         self.refresh(el, false);
     }
 }
@@ -654,6 +681,7 @@ impl ApplicationHandler<Event> for Desktop {
 
     fn user_event(&mut self, el: &ActiveEventLoop, event: Event) {
         match event {
+            Event::Update(message) => self.update_message(el, message),
             Event::SampleReady => {
                 self.runtime.sample_ready(Instant::now());
                 self.refresh(el, true);
@@ -753,6 +781,27 @@ impl ApplicationHandler<Event> for Desktop {
             }
             return;
         }
+        if let Some(native) = &mut self.updates.window
+            && native.window.id() == id
+        {
+            if matches!(event, WindowEvent::RedrawRequested) {
+                native.draw(|f| {
+                    f.updates(
+                        p,
+                        settings.draft().language.labels(),
+                        &self.updates.state,
+                        self.editor.as_ref().is_some_and(|e| e.dirty),
+                    )
+                });
+            } else if let Some(cmd) = native.input(event) {
+                match cmd {
+                    Command::Back | Command::Close => self.update_action(updates::Action::Dismiss),
+                    Command::Update(action) => self.update_action(action),
+                    _ => {}
+                }
+            }
+            return;
+        }
         if let Some(native) = &mut self.metrics
             && native.window.id() == id
         {
@@ -805,14 +854,13 @@ impl ApplicationHandler<Event> for Desktop {
         if self.runtime.expire(Instant::now()) {
             self.refresh(el, true);
         }
-        el.set_control_flow(
-            self.runtime
-                .deadline()
-                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
-        );
+        let next = self.update_deadline();
+        let deadline = self.runtime.deadline().into_iter().chain(next).min();
+        el.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.updates.stop();
         self.runtime.stop();
         self.tray = None;
         self.hide();

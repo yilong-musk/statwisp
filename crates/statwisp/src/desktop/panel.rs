@@ -2,6 +2,7 @@ mod editor;
 mod menu;
 mod metrics;
 mod palette;
+mod updates;
 
 use super::Command;
 pub(super) use editor::{Edit, Editor};

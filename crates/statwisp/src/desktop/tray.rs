@@ -22,6 +22,7 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             "pause" => Command::TogglePause,
             "metrics" => Command::Metrics,
             "settings" => Command::Settings,
+            "updates" => Command::CheckUpdates,
             "quit" => Command::Quit,
             _ => return,
         };
@@ -77,6 +78,7 @@ pub(super) struct Tray {
     pause: MenuItem,
     restore: MenuItem,
     settings: MenuItem,
+    updates: MenuItem,
     quit: MenuItem,
     #[cfg(target_os = "macos")]
     metrics: MenuItem,
@@ -102,6 +104,7 @@ impl Tray {
             tray_icon::menu::CheckMenuItem::with_id("compact", labels.compact, true, false, None);
         let restore = MenuItem::with_id("restore", labels.restore, true, None);
         let settings = MenuItem::with_id("settings", labels.open_settings, true, None);
+        let updates = MenuItem::with_id("updates", labels.check_updates, true, None);
         let quit = MenuItem::with_id("quit", labels.quit, true, None);
         #[cfg(target_os = "macos")]
         let metrics = MenuItem::with_id("metrics", labels.open_metrics, true, None);
@@ -119,6 +122,7 @@ impl Tray {
             #[cfg(target_os = "macos")]
             &metrics,
             &settings,
+            &updates,
             &PredefinedMenuItem::separator(),
             &quit,
         ])?;
@@ -140,6 +144,7 @@ impl Tray {
             pause,
             restore,
             settings,
+            updates,
             quit,
             #[cfg(target_os = "macos")]
             metrics,
@@ -156,6 +161,7 @@ impl Tray {
     pub fn set_language(&self, labels: &Labels) {
         self.restore.set_text(labels.restore);
         self.settings.set_text(labels.open_settings);
+        self.updates.set_text(labels.check_updates);
         self.quit.set_text(labels.quit);
         #[cfg(target_os = "macos")]
         {
@@ -280,6 +286,7 @@ pub(super) fn app_menu(labels: &Labels) -> Result<Menu, Box<dyn Error>> {
         "StatWisp",
         true,
         &[
+            &MenuItem::with_id("updates", labels.check_updates, true, None),
             &MenuItem::with_id("restore", labels.restore_app, true, None),
             &MenuItem::with_id("metrics", labels.open_metrics, true, None),
             &MenuItem::with_id(
