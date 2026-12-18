@@ -13,7 +13,7 @@ The targets advance together. A platform can offer a different presentation when
 | Click-through | Disabled | AppKit with a menu bar item | X11 with Shape 1.1 and a tray. Disabled on Wayland |
 | Recovery | Restore interaction from tray or relaunch | Restore from menu bar or relaunch | Restore from host or relaunch. Interactive window when host is missing |
 
-**Windows taskbar scope.** A non-activating Win32 child window occupies a free gap to the left of the primary notification area. Explorer retains ownership of all taskbar space. The strip can disappear when applications fill the gap. It requires a horizontal taskbar with a reserved work area, readable button geometry and a visible notification area. The tray and floating panel work independently.
+**Windows taskbar scope.** The readings and their non-activating input window share a free gap to the left of the primary notification area. Explorer retains ownership of all taskbar space. The strip can disappear when applications fill the gap. It requires a horizontal taskbar with a reserved work area, readable button geometry and a visible notification area. The tray and floating panel work independently.
 
 **Linux panel scope.** The panel decides whether to show the item or tooltip. A text feed for Waybar or another panel can be added later using the same view model. No desktop extension is required for standalone overlay mode.
 
@@ -49,6 +49,7 @@ Use the [notification area](https://learn.microsoft.com/en-us/windows/win32/shel
 - Move the overlay between 100% and 150% monitors. Check that text stays crisp and the hit area follows the panel.
 - Recreate Explorer in a disposable desktop session. Verify one icon returns and Quit still works.
 - Exercise the overflow area, a full-screen window and mixed-DPI startup. Record which shell controls remain visible.
+- Right-click a label, a gap between readings and the strip edges. Verify the StatWisp menu opens and the readings stay visible. Repeat while paused. Left-click the readings and gaps with the overlay hidden and visible. Verify its visibility stays unchanged and clicks just outside the strip still reach Explorer.
 - Check left-aligned and centered taskbar buttons. Fill the space beside the notification area and verify the strip withdraws, then returns when space becomes available. Check the taskbar switch with the overlay hidden and sampling paused.
 
 ### macOS

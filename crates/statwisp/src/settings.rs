@@ -228,7 +228,7 @@ impl Settings {
     }
 
     pub fn parse(source: &str) -> Result<Self, String> {
-        let config: Draft = toml::from_str(source).map_err(|e| e.to_string())?;
+        let config: Draft = toml_edit::de::from_str(source).map_err(|e| e.to_string())?;
         config.validate()?;
         Ok(Self(config))
     }

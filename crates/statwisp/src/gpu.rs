@@ -1,4 +1,7 @@
+#[cfg(target_os = "windows")]
 use nvml_wrapper::Nvml;
+#[cfg(target_os = "linux")]
+use singe_nvml::{library::Library as Nvml, types::InitFlags};
 use statwisp_core::{Snapshot, VideoMemory};
 
 #[cfg(target_os = "linux")]
@@ -23,7 +26,7 @@ pub(super) fn init() -> Option<Gpu> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn init() -> Option<Gpu> {
-    Nvml::init().ok()
+    Nvml::create(InitFlags::empty()).ok()
 }
 
 pub(super) fn sample(gpu: &Gpu, snapshot: &mut Snapshot) {
@@ -36,10 +39,16 @@ pub(super) fn sample(gpu: &Gpu, snapshot: &mut Snapshot) {
             return;
         }
     };
-    let Ok(device) = gpu.device_by_index(0) else {
-        return;
-    };
-    if let Ok(usage) = device.utilization_rates() {
+    #[cfg(target_os = "linux")]
+    let device = gpu.device(0);
+    #[cfg(target_os = "windows")]
+    let device = gpu.device_by_index(0);
+    let Ok(device) = device else { return };
+    #[cfg(target_os = "linux")]
+    let usage = device.utilization();
+    #[cfg(target_os = "windows")]
+    let usage = device.utilization_rates();
+    if let Ok(usage) = usage {
         snapshot.gpu_percent = Some(usage.gpu as f32);
     }
     if let Ok(memory) = device.memory_info()

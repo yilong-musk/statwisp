@@ -59,7 +59,7 @@ The default layout uses 208 logical pixels of taskbar width. Download and upload
 
 Right-click the overlay, taskbar readings or tray icon to switch **Overlay** and **Taskbar widget** on or off independently. Each switch saves its setting immediately. With both off, right-click the tray icon to bring either one back. The same menu also offers **Pause sampling** or **Resume sampling**, **Settings…** and **Quit**.
 
-Left-click the readings to temporarily show or hide the overlay. Left-click the tray icon for the detailed native menu, including **Restore interaction**.
+Left-clicking the taskbar readings has no effect. Left-click the tray icon for the detailed native menu, including **Restore interaction**.
 
 ![Windows taskbar readings](images/windows-taskbar.png)
 
