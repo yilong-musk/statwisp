@@ -51,6 +51,7 @@ Use the [notification area](https://learn.microsoft.com/en-us/windows/win32/shel
 - Exercise the overflow area, a full-screen window and mixed-DPI startup. Record which shell controls remain visible.
 - Right-click a label, a gap between readings and the strip edges. Verify the StatWisp menu opens and the readings stay visible. Repeat while paused. Left-click the readings and gaps with the overlay hidden and visible. Verify its visibility stays unchanged and clicks just outside the strip still reach Explorer.
 - Check left-aligned and centered taskbar buttons. Fill the space beside the notification area and verify the strip withdraws, then returns when space becomes available. Check the taskbar switch with the overlay hidden and sampling paused.
+- Right-click empty taskbar space and leave the system menu open for several samples. Verify the readings stay visible, then dismiss the menu and check that the strip still responds to clicks.
 
 ### macOS
 

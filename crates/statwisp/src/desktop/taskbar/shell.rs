@@ -68,6 +68,11 @@ fn observe(
         (ControlType::Button as i32).into(),
         None,
     )?;
+    let menu = automation.create_property_condition(
+        UIProperty::ControlType,
+        (ControlType::Menu as i32).into(),
+        None,
+    )?;
     let cache = automation.create_cache_request()?;
     cache.add_property(UIProperty::BoundingRectangle)?;
     let dirty = Arc::new(AtomicBool::new(true));
@@ -110,8 +115,14 @@ fn observe(
             } else {
                 Instant::now()
             };
+            // Explorer temporarily replaces the taskbar buttons with its context menu.
+            let menu_open = slot.is_none()
+                && previous == geometry
+                && subscription.as_ref().is_some_and(|(_, root)| {
+                    root.find_first(TreeScope::Descendants, &menu).is_ok()
+                });
             previous = geometry;
-            if proxy.send_event(Event::Taskbar(slot)).is_err() {
+            if !menu_open && proxy.send_event(Event::Taskbar(slot)).is_err() {
                 break;
             }
         }
