@@ -1,7 +1,4 @@
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use statwisp_core::{DeviceCounters, Snapshot, rates};
 #[cfg(not(target_os = "macos"))]
@@ -82,14 +79,17 @@ struct Baseline {
     cpu: bool,
     network: DeviceCounters,
     disk: DeviceCounters<DiskId>,
-    disk_times: HashMap<DiskId, Duration>,
-    disk_clock: Option<Duration>,
+    #[cfg(not(target_os = "windows"))]
+    disk_times: std::collections::HashMap<DiskId, Duration>,
+    #[cfg(target_os = "windows")]
+    disk_total: Option<windows::DiskTotal>,
     #[cfg(not(target_os = "macos"))]
     energy_clock: Option<Duration>,
     #[cfg(not(target_os = "macos"))]
     package_joules: Option<f64>,
 }
 
+#[cfg(not(target_os = "macos"))]
 fn counter_interval(
     now: Option<Duration>,
     previous: Option<Duration>,
@@ -103,16 +103,20 @@ fn counter_interval(
 }
 
 impl Baseline {
-    fn activity(&self, before: &Self, elapsed: Duration) -> Option<f32> {
-        let dt = counter_interval(self.disk_clock, before.disk_clock, elapsed)?;
+    #[cfg(target_os = "windows")]
+    fn activity(&self, before: &Self, _elapsed: Duration) -> Option<f32> {
+        self.disk_total
+            .as_ref()?
+            .activity(before.disk_total.as_ref()?)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn activity(&self, before: &Self, dt: Duration) -> Option<f32> {
         let busy = self
             .disk_times
             .iter()
-            .filter_map(|(disk, now)| now.checked_sub(*before.disk_times.get(disk)?));
-        // Windows reports idle time. Other platforms report time spent on I/O.
-        #[cfg(target_os = "windows")]
-        let busy = busy.map(|idle| dt.saturating_sub(idle));
-        let busy = busy.max()?;
+            .filter_map(|(disk, now)| now.checked_sub(*before.disk_times.get(disk)?))
+            .max()?;
         Some((100. * busy.as_secs_f32() / dt.as_secs_f32()).min(100.))
     }
 }
@@ -198,8 +202,12 @@ impl Sampler {
         }
 
         self.current.disk.clear();
+        #[cfg(not(target_os = "windows"))]
         self.current.disk_times.clear();
-        self.current.disk_clock = None;
+        #[cfg(target_os = "windows")]
+        {
+            self.current.disk_total = None;
+        }
         #[cfg(not(target_os = "macos"))]
         {
             self.current.package_joules = None;

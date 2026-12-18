@@ -64,11 +64,21 @@ pub(super) struct Hardware {
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct PhysicalDisk {
-    name: String,
+pub(super) struct DiskTotal {
     percent_idle_time: u64,
     #[serde(rename = "Timestamp_Sys100NS")]
     timestamp: u64,
+}
+
+impl DiskTotal {
+    pub fn activity(&self, previous: &Self) -> Option<f32> {
+        let elapsed = self.timestamp.checked_sub(previous.timestamp)?;
+        let idle = self
+            .percent_idle_time
+            .checked_sub(previous.percent_idle_time)?;
+        let busy = elapsed.saturating_sub(idle);
+        (elapsed > 0).then(|| 100.0 * busy as f32 / elapsed as f32)
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -117,7 +127,12 @@ impl Hardware {
         }
         if let Some(wmi) = self.system.get_or_init(|| wmi::WMIConnection::new().ok()) {
             if sources.activity {
-                collect_disks(wmi, baseline);
+                let query = "SELECT PercentIdleTime, Timestamp_Sys100NS \
+                    FROM Win32_PerfRawData_PerfDisk_PhysicalDisk WHERE Name = '_Total'";
+                baseline.disk_total = wmi
+                    .raw_query::<DiskTotal>(query)
+                    .ok()
+                    .and_then(|mut rows| rows.pop());
             }
             if sources.cpu_freq {
                 let query = "SELECT ProcessorFrequency, PercentProcessorPerformance, PercentProcessorPerformance_Base \
@@ -166,28 +181,5 @@ impl Hardware {
             .iter()
             .find(|s| s.name.contains("Package"))
             .and_then(|s| s.value);
-    }
-}
-
-fn collect_disks(wmi: &wmi::WMIConnection, baseline: &mut crate::Baseline) {
-    let query = "SELECT Name, PercentIdleTime, Timestamp_Sys100NS \
-        FROM Win32_PerfRawData_PerfDisk_PhysicalDisk";
-    let Ok(disks) = wmi.raw_query::<PhysicalDisk>(query) else {
-        return;
-    };
-    for disk in disks {
-        if disk.name == "_Total" {
-            continue;
-        }
-        let Some(time) = disk.timestamp.checked_mul(100) else {
-            continue;
-        };
-        let Some(idle) = disk.percent_idle_time.checked_mul(100) else {
-            continue;
-        };
-        baseline.disk_clock = Some(Duration::from_nanos(time));
-        baseline
-            .disk_times
-            .insert(disk.name.into(), Duration::from_nanos(idle));
     }
 }
