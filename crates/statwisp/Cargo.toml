@@ -19,24 +19,23 @@ smol_str = { version = "0.3", default-features = false }
 statwisp-core = { path = "../statwisp-core" }
 sysinfo = { version = "=0.40.4", default-features = false, features = ["system", "network", "disk"] }
 tempfile = "3.27"
-toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
-toml_edit = "0.25"
+toml_edit = { version = "0.25", features = ["serde"] }
 tray-icon = { version = "0.25.1", default-features = false }
 
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 notify = "8.2"
 
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
-nvml-wrapper = "0.13"
-
 [target.'cfg(target_os = "windows")'.dependencies]
 # This API separates adapter discovery from GetIfEntry2 counter refreshes.
 interface-counters = { package = "sysinfo", version = "=0.32.1", default-features = false, features = ["network"] }
+# Keep memory_info_v2 without the expanded NVML 13 vGPU bindings.
+nvml-wrapper = "0.12.1"
 nvapi = { version = "0.1.4", default-features = false }
 uiautomation = { version = "0.24", default-features = false, features = ["input", "event", "dialog"] }
 winsafe = { version = "0.0.29", features = ["advapi", "ole", "gdi"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+singe-nvml = "0.2"
 futures = "0.3"
 cairo-rs = { version = "0.18", default-features = false }
 softbuffer = { version = "0.4", default-features = false, features = ["wayland", "wayland-dlopen"] }

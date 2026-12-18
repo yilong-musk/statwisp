@@ -7,8 +7,8 @@ The probe and desktop prototype share one measurement path. The desktop choices 
 | Concern | Selection | Status |
 | --- | --- | --- |
 | Application language | Rust 2024, toolchain 1.100.1, Cargo workspace, resolver 3 | In use |
-| Measurements | `sysinfo 0.40.4`, Windows network counters via `sysinfo 0.32.1` and graphics via `nvapi 0.1.4`, `nvml-wrapper 0.13` on Windows and Linux, and macOS counters via `iokit 0.7` and `sysctl 0.7` | In use |
-| Configuration | `serde` derive and `toml` for validation, `toml_edit` for edits and `tempfile` for replacement | In use |
+| Measurements | `sysinfo 0.40.4`, Windows network counters via `sysinfo 0.32.1` and graphics via `nvapi 0.1.4` and `nvml-wrapper 0.12.1`, Linux graphics via `singe-nvml 0.2`, and macOS counters via `iokit 0.7` and `sysctl 0.7` | In use |
+| Configuration | `toml_edit` with `serde` for validation and edits, `tempfile` for replacement | In use |
 | Scheduling | One standard-library worker, interruptible command channel, latest-value slot | In use |
 | Desktop lifecycle | `winit` event loop with typed user events and explicit quit | In use |
 | Tray and native menus | `tray-icon` with its menu API, Linux KSNI backend | In use |
@@ -29,7 +29,7 @@ The [macOS adapter](../crates/statwisp/src/macos.rs) reads network byte counters
 
 The [GPU adapter](../crates/statwisp/src/gpu.rs) reads NVIDIA utilization and memory on the worker. Windows tries the system NVAPI library first. It uses NVAPI only when it finds one physical GPU and can read both counters at startup. Used VRAM is the difference between the dedicated memory available to applications and the amount currently free. The meter uses total physical VRAM as its scale.
 
-On Windows with multiple NVIDIA GPUs or incomplete NVAPI support, the sampler falls back to NVML device 0. Linux always uses NVML device 0. A missing driver leaves GPU and VRAM unavailable.
+On Windows with multiple NVIDIA GPUs or incomplete NVAPI support, the sampler falls back to NVML device 0. The Windows binding retains support for the v2 memory query without the expanded vGPU bindings in 0.13. Linux uses NVML device 0 through a binding that resolves functions on demand. Keep the v2 memory query on both platforms to exclude driver reservations from used VRAM. A missing driver leaves GPU and VRAM unavailable.
 
 Maintaining three separate OS collectors would duplicate units, error handling and reset logic. Importing a terminal application's state would couple sensor lifetime to a particular UI. When a platform needs a more accurate provider, compare simultaneous measurements and document the discrepancy before adding it.
 
@@ -67,7 +67,7 @@ If creating the monitor fails, a working tray offers a retry. If no control surf
 
 ## 5. Treat settings as a versioned input
 
-Resolve the per-user configuration root with `dirs`. Use [Serde](https://serde.rs/container-attrs.html) with unknown-field rejection and [TOML](https://docs.rs/toml/latest/toml/). A single file is sufficient for scalar preferences and interface names. The example is parsed in tests to catch schema drift. Only a validated draft can become active. Preserve document formatting around edited values and use a temporary file in the destination directory. An unsupported schema must remain readable by its original application version.
+Resolve the per-user configuration root with `dirs`. Use [Serde](https://serde.rs/container-attrs.html) with unknown-field rejection and [toml_edit](https://docs.rs/toml_edit/0.25/toml_edit/) for both parsing and editing. A single file is sufficient for scalar preferences and interface names. The example is parsed in tests to catch schema drift. Only a validated draft can become active. Preserve document formatting around edited values and use a temporary file in the destination directory. An unsupported schema must remain readable by its original application version.
 
 ## Revisit after the first native prototype
 
