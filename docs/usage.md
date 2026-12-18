@@ -6,7 +6,11 @@ Drag the header to move the overlay. **Right-click anywhere on the monitor** to 
 
 ## Update StatWisp
 
-Choose **Check for updates…** from the status menu or right-click the overlay. **View release** opens the release notes on GitHub. Save or discard pending settings before choosing **Update and restart**. You can cancel a download until installation begins. If verification or installation fails, choose **Retry** or use **GitHub Releases** to download a package manually.
+In **Settings**, choose **Check for updates…** next to the current version. You can also use the status menu or right-click the overlay. Manual checks work even when daily checks are off and leave unsaved settings intact.
+
+![Version and update controls in Settings](images/linux-settings-updates.png)
+
+**View release** opens the release notes on GitHub. Save or discard pending settings before choosing **Update and restart**. You can cancel a download until installation begins. If verification or installation fails, choose **Retry** or use **GitHub Releases** to download a package manually.
 
 ![Check for updates in the Linux overlay menu](images/linux-updates-menu.png)
 
