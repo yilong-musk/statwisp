@@ -1,6 +1,7 @@
 use super::{Command, Frame, Palette, Rect};
 use std::path::Path;
 
+use statwisp::i18n::Language;
 use statwisp::settings::{
     Draft, MAX_INTERVAL, MAX_OPACITY, MIN_INTERVAL, MIN_OPACITY, OverlaySize, Settings, Skin,
 };
@@ -10,6 +11,7 @@ use sysinfo::Networks;
 pub(crate) enum Edit {
     Interval(i64),
     Opacity(i8),
+    Language(Language),
     Skin(Skin),
     Size(OverlaySize),
     #[cfg(not(target_os = "windows"))]
@@ -34,6 +36,8 @@ pub(in crate::desktop) struct Editor {
 }
 
 impl Editor {
+    pub const HEIGHT: i32 = if cfg!(target_os = "macos") { 617 } else { 559 };
+
     pub fn new(settings: &Settings, path: &Path, notice: &'static str) -> Self {
         let mut interfaces = settings.interfaces().to_vec();
         if let Ok(networks) = Networks::new_with_refreshed_list() {
@@ -73,6 +77,7 @@ impl Editor {
                     .saturating_add_signed(delta)
                     .clamp(MIN_OPACITY, MAX_OPACITY)
             }
+            Edit::Language(language) => self.draft.language = language,
             Edit::Skin(skin) => overlay.skin = skin,
             Edit::Size(size) => overlay.size = size,
             #[cfg(not(target_os = "windows"))]
@@ -102,44 +107,44 @@ impl Editor {
 
     pub fn update_dirty(&mut self, active: &Settings) {
         self.dirty = &self.draft != active.draft();
-        self.notice = if self.dirty { "Unsaved changes" } else { "" };
+        self.notice = if self.dirty {
+            self.draft.language.labels().unsaved
+        } else {
+            ""
+        };
     }
 }
 
 impl Editor {
     pub fn draw(&mut self, f: &mut Frame, error: Option<&str>, click_through: bool, wayland: bool) {
+        let labels = self.draft.language.labels();
         let overlay = &self.draft.overlay;
         let sampling = &self.draft.sampling;
         let p = Palette::for_skin(overlay.skin);
-        let h = if cfg!(target_os = "macos") { 584 } else { 526 };
+        let h = Self::HEIGHT;
         f.background(p, 416, h);
         f.hits.push((Rect(0, 0, 416, 62), Command::Drag));
-        f.label(Rect(16, 8, 200, 28), "Settings", 19, p.text);
+        f.label(Rect(16, 8, 200, 28), labels.settings, 19, p.text);
         f.label(Rect(16, 36, 384, 22), &self.path, 12, p.muted);
         let label = |f: &mut Frame, y, text: &str| f.label(Rect(16, y, 158, 26), text, 13, p.text);
         for (y, name, value, minus, plus) in [
             (
                 68,
-                "Sampling interval",
+                labels.sampling_interval,
                 format!("{} ms", sampling.interval_ms),
                 Edit::Interval(-500),
                 Edit::Interval(500),
             ),
             (
                 101,
-                "Opacity",
+                labels.opacity,
                 format!("{}%", overlay.opacity_percent),
                 Edit::Opacity(-5),
                 Edit::Opacity(5),
             ),
         ] {
             if wayland && matches!(minus, Edit::Opacity(_)) {
-                f.label(
-                    Rect(16, y, 384, 26),
-                    "Wayland controls window placement and stacking.",
-                    12,
-                    p.muted,
-                );
+                f.label(Rect(16, y, 384, 26), labels.wayland, 12, p.muted);
                 continue;
             }
             label(f, y, name);
@@ -147,66 +152,86 @@ impl Editor {
             f.text(Rect(246, y, 116, 26), &value, 13, p.text);
             f.button(p, Rect(362, y, 38, 26), "+", Command::Edit(plus), false);
         }
-        label(f, 134, "Skin");
+        label(f, 134, labels.skin);
         for (i, skin) in Skin::ALL.into_iter().enumerate() {
             f.button(
                 p,
                 Rect(180 + i as i32 * 112, 134, 108, 26),
-                skin.label(),
+                skin.label(labels),
                 Command::Edit(Edit::Skin(skin)),
                 skin == overlay.skin,
             );
         }
-        label(f, 167, "Overlay size");
+        label(f, 167, labels.overlay_size);
         for (i, size) in OverlaySize::ALL.into_iter().enumerate() {
             f.button(
                 p,
                 Rect(180 + i as i32 * 75, 167, 70, 26),
-                size.label(),
+                size.label(labels),
                 Command::Edit(Edit::Size(size)),
                 size == overlay.size,
             );
         }
-        label(f, 200, "Displayed metrics");
-        f.button(p, Rect(310, 200, 90, 26), "Edit…", Command::Metrics, false);
-        let mut y = 233;
+        label(f, 200, labels.language);
+        for (i, language) in Language::ALL.into_iter().enumerate() {
+            f.button(
+                p,
+                Rect(180 + i as i32 * 75, 200, 70, 26),
+                language.labels().name,
+                Command::Edit(Edit::Language(language)),
+                language == self.draft.language,
+            );
+        }
+        label(f, 233, labels.displayed_metrics);
+        f.button(
+            p,
+            Rect(310, 233, 90, 26),
+            labels.edit,
+            Command::Metrics,
+            false,
+        );
+        let mut y = 266;
         let mut toggle = |title: &str, enabled, edit| {
-            label(f, y, title);
+            f.label(Rect(16, y, 304, 24), title, 13, p.text);
             f.button(
                 p,
                 Rect(330, y, 70, 24),
-                if enabled { "On" } else { "Off" },
+                if enabled { labels.on } else { labels.off },
                 Command::Edit(edit),
                 enabled,
             );
             y += 29;
         };
         if !wayland {
-            toggle("Always on top", overlay.always_on_top, Edit::Pin);
+            toggle(labels.pin, overlay.always_on_top, Edit::Pin);
         }
         #[cfg(not(target_os = "windows"))]
-        toggle("Show overlay at startup", overlay.visible, Edit::Visibility);
+        toggle(labels.startup, overlay.visible, Edit::Visibility);
         #[cfg(target_os = "macos")]
         {
             toggle(
-                "Show on all Spaces",
+                labels.all_spaces,
                 self.draft.macos.all_spaces,
                 Edit::AllSpaces,
             );
             toggle(
-                "Compact menu bar",
+                labels.compact,
                 self.draft.macos.compact_menu_bar,
                 Edit::CompactMenuBar,
             );
         }
         if click_through || overlay.click_through {
-            toggle("Click-through", overlay.click_through, Edit::ClickThrough);
+            toggle(
+                labels.click_through,
+                overlay.click_through,
+                Edit::ClickThrough,
+            );
         }
-        label(f, y, "Network interfaces");
+        label(f, y, labels.interfaces);
         f.button(
             p,
             Rect(330, y, 70, 24),
-            "All",
+            labels.all,
             Command::Edit(Edit::All),
             sampling.interfaces.is_empty(),
         );
@@ -248,18 +273,28 @@ impl Editor {
         f.button(
             p,
             Rect(16, h - 44, 106, 28),
-            "Reload file",
+            labels.reload,
             Command::Reload,
             false,
         );
         f.button(
             p,
             Rect(198, h - 44, 96, 28),
-            if self.dirty { "Discard" } else { "Back" },
+            if self.dirty {
+                labels.discard
+            } else {
+                labels.back
+            },
             Command::Back,
             false,
         );
-        f.button(p, Rect(304, h - 44, 96, 28), "Save", Command::Save, true);
+        f.button(
+            p,
+            Rect(304, h - 44, 96, 28),
+            labels.save,
+            Command::Save,
+            true,
+        );
     }
 
     pub fn scroll(&mut self, delta: isize) {

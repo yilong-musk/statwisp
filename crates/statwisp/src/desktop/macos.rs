@@ -1,6 +1,6 @@
 use super::{
     Options,
-    panel::{Paint, Rect},
+    panel::{Paint, Rect, TextAlign},
 };
 use block2::RcBlock;
 use objc2::{MainThreadMarker, Message, rc::Retained, runtime::Bool};
@@ -73,9 +73,9 @@ impl Renderer {
                     Paint::Fill(Rect(x, y, w, h), rgb) => {
                         canvas.fill((*x).into(), (*y).into(), (*w).into(), (*h).into(), *rgb);
                     }
-                    Paint::Text(Rect(x, y, w, h), text, size, rgb, center) => {
+                    Paint::Text(Rect(x, y, w, h), text, size, rgb, align) => {
                         let width = f64::from(*w);
-                        let x = f64::from(*x) + if *center { width / 2. } else { 0. };
+                        let x = f64::from(*x) + align.offset(width);
                         let y = f64::from(*y) + f64::from(*h) / 2.;
                         canvas.text(
                             text,
@@ -83,7 +83,7 @@ impl Renderer {
                             width,
                             f64::from(*size),
                             *rgb,
-                            *center,
+                            *align,
                         );
                     }
                 }
@@ -167,7 +167,7 @@ impl Canvas {
         width: f64,
         size: f64,
         rgb: u32,
-        center: bool,
+        align: TextAlign,
     ) {
         // Retain one layout per visible text slot, never a history of readings.
         let index = self.next;
@@ -209,7 +209,7 @@ impl Canvas {
             }
         }
         let label = &self.labels[index];
-        let x = anchor.x - if center { label.bounds.width / 2. } else { 0. };
+        let x = anchor.x - align.offset(label.bounds.width);
         let y = anchor.y - label.bounds.height / 2.;
         label.string.drawAtPoint(NSPoint::new(x.round(), y.round()));
     }

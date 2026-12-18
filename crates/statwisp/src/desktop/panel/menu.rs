@@ -4,26 +4,29 @@ use crate::desktop::Desktop;
 pub(in crate::desktop) struct Menu {
     pub items: Vec<(&'static str, Command, Option<bool>)>,
     pub selected: Option<usize>,
+    #[cfg(all(target_os = "linux", feature = "x11"))]
+    pub was_focused: bool,
 }
 
 impl Menu {
     pub fn new(app: &Desktop) -> Self {
+        let draft = app.runtime.settings().draft();
+        let labels = draft.language.labels();
         let mut items = Vec::new();
         #[cfg(target_os = "macos")]
         if app.tray.is_some() {
             items.push((
-                "Compact menu bar",
+                labels.compact,
                 Command::ToggleCompact,
-                Some(app.runtime.settings().draft().macos.compact_menu_bar),
+                Some(draft.macos.compact_menu_bar),
             ));
         }
         #[cfg(target_os = "windows")]
         {
             use crate::desktop::Surface;
-            let draft = app.runtime.settings().draft();
             for (label, surface, on) in [
-                ("Overlay", Surface::Overlay, draft.overlay.visible),
-                ("Taskbar widget", Surface::Taskbar, draft.taskbar.visible),
+                (labels.overlay, Surface::Overlay, draft.overlay.visible),
+                (labels.taskbar, Surface::Taskbar, draft.taskbar.visible),
             ] {
                 if app.tray.is_some() || surface == Surface::Taskbar {
                     items.push((label, Command::SetVisibility(surface, !on), Some(on)));
@@ -32,23 +35,25 @@ impl Menu {
         }
         items.push((
             if app.runtime.paused() {
-                "Resume sampling"
+                labels.resume
             } else {
-                "Pause sampling"
+                labels.pause
             },
             Command::TogglePause,
             None,
         ));
-        items.push(("Metrics…", Command::Metrics, None));
-        items.push(("Settings…", Command::Settings, None));
+        items.push((labels.open_metrics, Command::Metrics, None));
+        items.push((labels.open_settings, Command::Settings, None));
         #[cfg(not(target_os = "windows"))]
         if app.tray.is_some() {
-            items.push(("Hide overlay", Command::Close, None));
+            items.push((labels.hide_overlay, Command::Close, None));
         }
-        items.push(("Quit", Command::Quit, None));
+        items.push((labels.quit, Command::Quit, None));
         Self {
             items,
             selected: None,
+            #[cfg(all(target_os = "linux", feature = "x11"))]
+            was_focused: false,
         }
     }
 

@@ -33,11 +33,12 @@ nvml-wrapper = "0.12.1"
 nvapi = { version = "0.1.4", default-features = false }
 uiautomation = { version = "0.24", default-features = false, features = ["input", "event", "dialog"] }
 winsafe = { version = "0.0.29", features = ["advapi", "ole", "gdi"] }
+wmi = { version = "0.18.4", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 singe-nvml = "0.2"
 futures = "0.3"
-cairo-rs = { version = "0.18", default-features = false }
+pangocairo = "0.22"
 softbuffer = { version = "0.4", default-features = false, features = ["wayland", "wayland-dlopen"] }
 raw-window-handle = { version = "0.6", optional = true }
 tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
@@ -58,7 +59,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["NSG
 raw-window-handle = { version = "0.6", features = ["std"] }
 sysctl = "0.7.1"
 
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+macmon = { version = "0.12.3", default-features = false }
+
 [build-dependencies]
+toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 embed-manifest = "1.5.1"
 
 [lints]

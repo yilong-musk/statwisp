@@ -10,10 +10,7 @@ use std::{
 
 use statwisp_core::Snapshot;
 
-use crate::{
-    Sampler, Sources,
-    settings::{Metric, Settings},
-};
+use crate::{Sampler, Sources, settings::Settings};
 
 #[derive(Debug)]
 pub enum Reading {
@@ -71,7 +68,10 @@ impl Runtime {
         let (control, receiver) = mpsc::channel();
         let latest = Arc::new(Latest::default());
         let slot = latest.clone();
-        let sources = Arc::new(Mutex::new(Sources::for_metrics(&settings.draft().metrics)));
+        let sources = Arc::new(Mutex::new(Sources::for_metrics(
+            &settings.draft().metrics,
+            false,
+        )));
         let selection = sources.clone();
         let worker = thread::Builder::new()
             .name("statwisp-sampler".into())
@@ -119,13 +119,8 @@ impl Runtime {
     }
 
     fn update_sources(&self) {
-        // Tray details show every metric, including those hidden on the overlay.
-        let metrics = if self.tray {
-            &Metric::ALL[..]
-        } else {
-            &self.settings.draft().metrics
-        };
-        *self.sources.lock().expect("sources poisoned") = Sources::for_metrics(metrics);
+        *self.sources.lock().expect("sources poisoned") =
+            Sources::for_metrics(&self.settings.draft().metrics, self.tray);
     }
 
     pub fn configure(&mut self, settings: Settings) {

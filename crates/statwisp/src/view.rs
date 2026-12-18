@@ -38,6 +38,11 @@ pub struct View {
     pub memory: Meter,
     pub gpu: Meter,
     pub vram: Meter,
+    pub disk_activity: Meter,
+    pub cpu_freq: Meter,
+    pub cpu_power: Meter,
+    pub gpu_freq: Meter,
+    pub gpu_power: Meter,
     pub read: Meter,
     pub write: Meter,
     pub down: Meter,
@@ -77,6 +82,31 @@ impl View {
             memory: percent(sample.and_then(|s| s.memory_percent)),
             gpu: percent(sample.and_then(|s| s.gpu_percent)),
             vram: video_memory(sample.and_then(|s| s.vram), format),
+            disk_activity: percent(sample.and_then(|s| s.disk_activity)),
+            cpu_freq: sensor(
+                sample.and_then(|s| s.cpu_sensors.frequency_mhz),
+                "GHz",
+                6000.,
+                format,
+            ),
+            cpu_power: sensor(
+                sample.and_then(|s| s.cpu_sensors.power_w),
+                "W",
+                250.,
+                format,
+            ),
+            gpu_freq: sensor(
+                sample.and_then(|s| s.gpu_sensors.frequency_mhz),
+                "GHz",
+                3000.,
+                format,
+            ),
+            gpu_power: sensor(
+                sample.and_then(|s| s.gpu_sensors.power_w),
+                "W",
+                500.,
+                format,
+            ),
             read: rate(disk.map(|d| d.input_bytes_per_sec), format),
             write: rate(disk.map(|d| d.output_bytes_per_sec), format),
             down: rate(network.map(|n| n.input_bytes_per_sec), format),
@@ -119,6 +149,11 @@ impl View {
             Metric::Ram => &self.memory,
             Metric::Gpu => &self.gpu,
             Metric::Vram => &self.vram,
+            Metric::DiskActivity => &self.disk_activity,
+            Metric::CpuFreq => &self.cpu_freq,
+            Metric::CpuPower => &self.cpu_power,
+            Metric::GpuFreq => &self.gpu_freq,
+            Metric::GpuPower => &self.gpu_power,
             Metric::Read => &self.read,
             Metric::Write => &self.write,
             Metric::Download => &self.down,
@@ -127,15 +162,20 @@ impl View {
     }
 
     pub fn summary(&self) -> String {
-        format!("CPU {}    RAM {}", self.cpu, self.memory)
+        let cpu = details("CPU", &self.cpu, [&self.cpu_freq, &self.cpu_power]);
+        format!("{cpu}    RAM {}", self.memory)
     }
 
     pub fn graphics(&self) -> String {
-        format!("GPU {}    {} {}", self.gpu, Metric::Vram.label(), self.vram)
+        let gpu = details("GPU", &self.gpu, [&self.gpu_freq, &self.gpu_power]);
+        format!("{gpu}    {} {}", Metric::Vram.label(), self.vram)
     }
 
     pub fn disk(&self) -> String {
-        format!("Read {}    Write {}", self.read, self.write)
+        format!(
+            "Disk {}    Read {}    Write {}",
+            self.disk_activity, self.read, self.write
+        )
     }
 
     pub fn traffic(&self) -> String {
@@ -143,8 +183,41 @@ impl View {
     }
 }
 
+fn details(name: &str, usage: &Meter, sensors: [&Meter; 2]) -> String {
+    use std::fmt::Write;
+    let mut output = format!("{name} {usage}");
+    for meter in sensors {
+        if !meter.unit.is_empty() {
+            let _ = write!(output, "  {meter}");
+        }
+    }
+    output
+}
+
 fn percentage_segments(percent: f32) -> u8 {
     (percent.clamp(0., 100.) * f32::from(SEGMENTS) / 100.).ceil() as u8
+}
+
+fn sensor(value: Option<f32>, unit: &'static str, scale: f32, format: Format) -> Meter {
+    let Some(n) = value.filter(|v| v.is_finite() && *v >= 0.) else {
+        return Meter::missing();
+    };
+    let value = match unit {
+        "GHz" => format_smolstr!("{:.2}", n / 1000.),
+        "W" if n < 10. => format_smolstr!("{n:.1}"),
+        _ => format_smolstr!("{n:.0}"),
+    };
+    let (value, unit) = if format == Format::Compact {
+        let suffix = if unit == "GHz" { "G" } else { unit };
+        (format_smolstr!("{value}{suffix}"), "")
+    } else {
+        (value, unit)
+    };
+    Meter {
+        value,
+        unit: unit.into(),
+        lit: percentage_segments(100. * n / scale),
+    }
 }
 
 fn percent(value: Option<f32>) -> Meter {

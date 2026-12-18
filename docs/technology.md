@@ -21,7 +21,9 @@ All application logic, UI definitions and target-specific adapters are written i
 
 ## 1. Use an independent measurement layer
 
-Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html) per sampler. Read cumulative network counters to handle timing drift and resets explicitly. On Windows and Linux, keep a long-lived `Disks` instance and refresh only the volume I/O counters. Apply the same delta calculation to all disk counters.
+Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.System.html) per sampler. Read cumulative network counters to handle timing drift and resets explicitly. On Windows and Linux, keep a long-lived `Disks` instance and refresh only the volume I/O counters. Compute disk activity separately for each physical device.
+
+Windows uses `wmi 0.18.4` for raw physical disk, processor and energy counters. It can read CPU package power from a compatible LibreHardwareMonitor or OpenHardwareMonitor WMI provider. Linux reads block device statistics, hwmon and powercap counters from sysfs. NVML supplies optional NVIDIA graphics clock and power readings on both platforms. If the power query fails, the sampler requests up to three seconds of total power samples and averages the newest second to account for delayed batches. Apple silicon initializes `macmon 0.12.3` on demand for CPU and GPU sensors.
 
 The [Windows network sampler](../crates/statwisp/src/network.rs) pins the network feature of `sysinfo 0.32.1` as `interface-counters`. Its separate refresh method reads known interfaces with `GetIfEntry2`. Version 0.40.4 also enumerates adapter addresses on each refresh. Remove the extra dependency when the main provider supports counter-only refreshes.
 
@@ -57,7 +59,7 @@ On Windows the [taskbar observer](../crates/statwisp/src/desktop/taskbar/shell.r
 
 The [panel](../crates/statwisp/src/desktop/panel.rs) uses the shared metric order, formatted readings and [palette](../crates/statwisp/src/desktop/panel/palette.rs). Its layout produces a short list of rectangles and labels whenever a redraw is requested. Monitor and taskbar updates compare the selected readings and status to their previous values. Sampling leaves open editors alone.
 
-The [Windows renderer](../crates/statwisp/src/desktop/gdi.rs) draws with GDI and copies the finished bitmap to the window. The [macOS renderer](../crates/statwisp/src/desktop/macos.rs) draws an AppKit image using native text metrics. The [Linux renderer](../crates/statwisp/src/desktop/linux.rs) uses Cairo and presents a software buffer through X11 or Wayland. The desktop creates no GPU rendering device or continuous frame timer.
+The [Windows renderer](../crates/statwisp/src/desktop/gdi.rs) draws with GDI and copies the finished bitmap to the window. The [macOS renderer](../crates/statwisp/src/desktop/macos.rs) draws an AppKit image using native text metrics. The [Linux renderer](../crates/statwisp/src/desktop/linux.rs) uses Pango for text layout and font fallback, draws with Cairo and presents a software buffer through X11 or Wayland. The desktop creates no GPU rendering device or continuous frame timer.
 
 On macOS each window and the menu bar strip keep their own AppKit drawing resources. They reuse fonts, palette colors and the last measured string in each text position. Size and scale changes invalidate the window image. While AppKit reports the monitor fully occluded, samples still update the menu bar. The monitor requests a redraw when it becomes visible again.
 

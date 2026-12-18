@@ -63,7 +63,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libxcb1-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libcairo2-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libcairo2-dev libpango1.0-dev libx11-dev libx11-xcb-dev libxcursor-dev libxi-dev libxrandr-dev \
             xvfb xauth dbus-daemon fonts-dejavu-core
       - name: Lint all targets
         run: cargo clippy --locked --workspace --all-targets -- -D warnings

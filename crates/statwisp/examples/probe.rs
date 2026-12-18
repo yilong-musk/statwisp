@@ -49,6 +49,11 @@ fn run() -> Result<(), String> {
         percent(snapshot.gpu_percent),
         statwisp::settings::Metric::Vram.label(),
     );
+    let view = statwisp::view::View::from_reading(&statwisp::runtime::Reading::Live(snapshot));
+    println!(
+        "Disk {}  CPU freq {}  CPU power {}  GPU freq {}  GPU power {}",
+        view.disk_activity, view.cpu_freq, view.cpu_power, view.gpu_freq, view.gpu_power
+    );
     Ok(())
 }
 
