@@ -3,19 +3,25 @@ use super::{
     panel::{Paint, Rect},
 };
 use block2::RcBlock;
-use objc2::{MainThreadMarker, rc::Retained, runtime::Bool};
+use objc2::{MainThreadMarker, Message, rc::Retained, runtime::Bool};
 use objc2_app_kit::{
     NSApplication, NSAttributedStringNSStringDrawing, NSBezierPath, NSColor, NSFont, NSImage,
     NSTextFieldCell, NSWindow, NSWindowCollectionBehavior as Behavior,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSAttributedString, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::{error::Error, rc::Rc, sync::Arc};
+use smol_str::SmolStr;
+use std::{cell::RefCell, collections::HashMap, error::Error, rc::Rc};
 use winit::window::Window;
+
+const FONT_WEIGHT: f64 = 0.23;
 
 pub(super) struct Renderer {
     native: Retained<NSWindow>,
-    frame: Arc<[Paint]>,
+    frame: Rc<[Paint]>,
+    size: NSSize,
+    scale: f64,
+    drawing: Drawing,
 }
 
 impl Renderer {
@@ -43,71 +49,168 @@ impl Renderer {
         native.setAlphaValue(f64::from(options.opacity) / 100.);
         Ok(Self {
             native,
-            frame: Arc::default(),
+            frame: Rc::default(),
+            scale: 0.,
+            size: NSSize::default(),
+            drawing: Drawing::default(),
         })
     }
 
     pub fn draw(&mut self, window: &Window, paint: Vec<Paint>) -> Result<(), Box<dyn Error>> {
-        let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+        let scale = window.scale_factor();
+        let size = window.inner_size().to_logical::<f64>(scale);
         let size = NSSize::new(size.width, size.height);
-        if self.frame.as_ref() == paint {
+        if self.size == size && self.scale == scale && self.frame.as_ref() == paint {
             return Ok(());
         }
+        self.size = size;
+        self.scale = scale;
         self.frame = paint.into();
         let paint = self.frame.clone();
-        let draw = RcBlock::new(move |_: NSRect| {
-            let Some(main) = MainThreadMarker::new() else {
-                return Bool::NO;
-            };
-            let cell = NSTextFieldCell::initTextCell(main.alloc(), &NSString::new());
+        let image = self.drawing.image(size, move |canvas| {
             for op in paint.iter() {
                 match op {
                     Paint::Fill(Rect(x, y, w, h), rgb) => {
-                        color(*rgb).setFill();
-                        NSBezierPath::fillRect(NSRect::new(
-                            NSPoint::new((*x).into(), (*y).into()),
-                            NSSize::new((*w).into(), (*h).into()),
-                        ));
+                        canvas.fill((*x).into(), (*y).into(), (*w).into(), (*h).into(), *rgb);
                     }
                     Paint::Text(Rect(x, y, w, h), text, size, rgb, center) => {
-                        cell.setStringValue(&NSString::from_str(text));
-                        cell.setTextColor(Some(&color(*rgb)));
-                        let size = f64::from(*size);
-                        cell.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
-                            size, 0.3,
-                        )));
-                        let mut label = cell.attributedStringValue();
                         let width = f64::from(*w);
-                        if label.size().width > width {
-                            cell.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
-                                size * width / label.size().width,
-                                0.3,
-                            )));
-                            label = cell.attributedStringValue();
-                        }
-                        let left = if *center {
-                            (width - label.size().width) / 2.
-                        } else {
-                            0.
-                        };
-                        label.drawAtPoint(NSPoint::new(
-                            f64::from(*x) + left.round(),
-                            f64::from(*y) + ((f64::from(*h) - label.size().height) / 2.).round(),
-                        ));
+                        let x = f64::from(*x) + if *center { width / 2. } else { 0. };
+                        let y = f64::from(*y) + f64::from(*h) / 2.;
+                        canvas.text(
+                            text,
+                            NSPoint::new(x, y),
+                            width,
+                            f64::from(*size),
+                            *rgb,
+                            *center,
+                        );
                     }
                 }
             }
-            Bool::YES
         });
-        let image = NSImage::imageWithSize_flipped_drawingHandler(size, true, &draw);
         // Leave the winit content view unobstructed for mouse and keyboard input.
         self.native
             .setBackgroundColor(Some(&NSColor::colorWithPatternImage(&image)));
         Ok(())
     }
 }
-pub(super) fn color(rgb: u32) -> Retained<NSColor> {
-    let [_, r, g, b] = rgb.to_be_bytes();
-    let channel = |c| f64::from(c) / 255.;
-    NSColor::colorWithSRGBRed_green_blue_alpha(channel(r), channel(g), channel(b), 1.)
+
+#[derive(Clone, Default)]
+pub(super) struct Drawing(Rc<RefCell<Option<Canvas>>>);
+
+impl Drawing {
+    pub fn image(&self, size: NSSize, paint: impl Fn(&mut Canvas) + 'static) -> Retained<NSImage> {
+        let cache = self.0.clone();
+        let draw = RcBlock::new(move |_: NSRect| {
+            let Some(main) = MainThreadMarker::new() else {
+                return Bool::NO;
+            };
+            let Ok(mut cache) = cache.try_borrow_mut() else {
+                return Bool::NO;
+            };
+            let canvas = cache.get_or_insert_with(|| Canvas::new(main));
+            canvas.next = 0;
+            paint(canvas);
+            canvas.labels.truncate(canvas.next);
+            Bool::YES
+        });
+        NSImage::imageWithSize_flipped_drawingHandler(size, true, &draw)
+    }
+}
+
+struct Label {
+    value: SmolStr,
+    width: f64,
+    size: f64,
+    rgb: u32,
+    string: Retained<NSAttributedString>,
+    bounds: NSSize,
+}
+
+pub(super) struct Canvas {
+    cell: Retained<NSTextFieldCell>,
+    colors: HashMap<u32, Retained<NSColor>>,
+    fonts: HashMap<u64, Retained<NSFont>>,
+    labels: Vec<Label>,
+    next: usize,
+}
+
+impl Canvas {
+    fn new(main: MainThreadMarker) -> Self {
+        Self {
+            cell: NSTextFieldCell::initTextCell(main.alloc(), &NSString::new()),
+            colors: HashMap::new(),
+            fonts: HashMap::new(),
+            labels: Vec::new(),
+            next: 0,
+        }
+    }
+
+    fn color(&mut self, rgb: u32) -> &NSColor {
+        self.colors.entry(rgb).or_insert_with(|| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            let channel = |c| f64::from(c) / 255.;
+            NSColor::colorWithSRGBRed_green_blue_alpha(channel(r), channel(g), channel(b), 1.)
+        })
+    }
+
+    pub fn fill(&mut self, x: f64, y: f64, w: f64, h: f64, rgb: u32) {
+        self.color(rgb).setFill();
+        NSBezierPath::fillRect(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+    }
+
+    pub fn text(
+        &mut self,
+        value: &str,
+        anchor: NSPoint,
+        width: f64,
+        size: f64,
+        rgb: u32,
+        center: bool,
+    ) {
+        // Retain one layout per visible text slot, never a history of readings.
+        let index = self.next;
+        self.next += 1;
+        if self.labels.get(index).is_none_or(|old| {
+            old.value != value || old.width != width || old.size != size || old.rgb != rgb
+        }) {
+            let color = self.color(rgb).retain();
+            self.cell.setStringValue(&NSString::from_str(value));
+            self.cell.setTextColor(Some(&color));
+            let font = self.fonts.entry(size.to_bits()).or_insert_with(|| {
+                NSFont::monospacedDigitSystemFontOfSize_weight(size, FONT_WEIGHT)
+            });
+            self.cell.setFont(Some(font));
+            let mut string = self.cell.attributedStringValue();
+            let mut bounds = string.size();
+            if bounds.width > width {
+                let fit = size * width / bounds.width;
+                self.cell
+                    .setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
+                        fit,
+                        FONT_WEIGHT,
+                    )));
+                string = self.cell.attributedStringValue();
+                bounds = string.size();
+            }
+            let label = Label {
+                value: value.into(),
+                width,
+                size,
+                rgb,
+                string,
+                bounds,
+            };
+            if let Some(slot) = self.labels.get_mut(index) {
+                *slot = label;
+            } else {
+                self.labels.push(label);
+            }
+        }
+        let label = &self.labels[index];
+        let x = anchor.x - if center { label.bounds.width / 2. } else { 0. };
+        let y = anchor.y - label.bounds.height / 2.;
+        label.string.drawAtPoint(NSPoint::new(x.round(), y.round()));
+    }
 }

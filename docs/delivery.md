@@ -9,7 +9,7 @@ The workspace contains a native desktop executable and a one-shot measurement pr
 | `x86_64-unknown-linux-gnu` | Formatting, Clippy, unit tests, WSL2 probe, Xvfb recovery using the extracted DEB, Wayland-only checks and WSLg surface commits | Verify placement, interaction and real tray hosts in X11 and Wayland sessions |
 | `x86_64-pc-windows-gnu` | Windows portable ZIP, desktop, probe and [shell checks](#windows-host-check) | Mixed DPI, Explorer restart, sustained resource measurements and distribution |
 | `x86_64-pc-windows-msvc` | Cross-target compiler check | Link, sample and exercise the Windows shell |
-| `aarch64-apple-darwin` | Cross-target Rust checks with the Swift bridge build skipped | Build with Xcode, verify AppKit input and rendering, Spaces transitions, idle resources and packaging |
+| `aarch64-apple-darwin` | Native release build, probe, [AppKit rendering, input and resource checks](#macos-host-check) | Spaces transitions, mixed scaling, sustained idle resources and clean-machine installation |
 
 Install the [desktop prerequisites](../README.md#prerequisites) on each native runner. Run the following commands from the workspace root with Rust 1.100.1, then exercise the [desktop checklist](platforms.md).
 
@@ -28,7 +28,59 @@ cargo check --locked --workspace --all-targets --target x86_64-pc-windows-msvc
 
 ### macOS host check
 
-The following observations predate the native UI migration. Repeat them on macOS before release.
+On 2026-12-17, an M1 Pro Mac running macOS 27.3 (26C5035r) at 2× scale ran the native AppKit release. Formatting, Clippy with warnings denied and six workspace tests in both debug and release profiles passed. The probe returned all eight readings.
+
+The [overlay menu](images/macos-menu.png) stayed open after the initial focus change. Switching **Compact menu bar** on and off updated a disposable settings file immediately. The narrow layout occupied 142 points and the template CPU icon occupied 36 points. Pausing replaced the live readings with dashes.
+
+After resuming, removing RAM in [Metrics](images/macos-metrics.png) reduced the overlay width from 300 to 253 points. Reset restored all eight readings and the original width. Switching compact mode on and off from the native status menu preserved an 85% opacity draft while the file retained 80% until Save. A second launch restored a hidden overlay and the context menu quit the process.
+
+One automated run missed a popup after returning to the readings. A subsequent run opened six consecutive menus on the first attempt. Repeat the focus check while other applications are active.
+
+The local arm64 DMG passed verification. The packaging script mounted the image read-only, checked the ad hoc signature and ran the bundled help and version commands. These checks do not cover notarization or installation on another Mac.
+
+#### Native resource comparison
+
+Each mode ran in a fresh process with all eight metrics sampled once per second. Each row covers 30 one-second intervals after six seconds of warm-up. CPU is the change in process user and system time from `proc_pid_rusage`, converted with the Mach timebase and divided by elapsed time. A full core is 100%. Memory columns show medians from `ri_resident_size` and `ri_phys_footprint`. The baseline was `b69ec49`.
+
+| Mode | Median CPU | 95th percentile CPU | Resident MiB | Physical footprint MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Overlay and menu bar, before | 2.90% | 7.66% | 76.8 | 18.1 |
+| Overlay and menu bar, after | 1.72% | 4.12% | 73.4 | 17.3 |
+| Menu bar only, before | 1.91% | 2.60% | 69.6 | 15.3 |
+| Menu bar only, after | 1.37% | 2.30% | 68.3 | 14.8 |
+| CPU icon only, before | 0.51% | 1.66% | 64.5 | 13.7 |
+| CPU icon only, after | 0.40% | 1.29% | 63.1 | 12.9 |
+
+Host load varied between runs. Both layouts with live readings still exceeded the [CPU review thresholds](#resource-measurement), and both menu-only modes exceeded the resident memory threshold. A ten-second sample of an intermediate build showed AppKit drawing additional status item snapshots and the network provider resolving interface names on each refresh. The longer idle protocol, drive hot-plug and transitions between Spaces remain unverified.
+
+#### Bulk network counters and menu bar updates
+
+The same Mac exposed 24 interfaces. For 30 consecutive snapshots, every receive and transmit counter from the Darwin interface table fell between two `sysinfo` readings taken immediately before and after the table read. An exact interface filter returned one record and a missing name returned none.
+
+The following pairs compare the first native optimization above with bulk network sampling and a layer-backed menu bar image view. Each fresh process ran all eight metrics once per second for 16 seconds after five seconds of warm-up. The readings occupied 142 points in both builds and the icon occupied 36 points. CPU and memory use the same definitions as above.
+
+| Mode | Median CPU | Resident MiB | Physical footprint MiB |
+| --- | ---: | ---: | ---: |
+| Overlay and menu bar, before | 1.36% | 71.8 | 15.7 |
+| Overlay and menu bar, after | 1.06% | 72.4 | 16.0 |
+| Menu bar only, before | 1.00% | 67.1 | 13.8 |
+| Menu bar only, after | 0.86% | 67.8 | 13.9 |
+| CPU icon only, before | 0.38% | 61.9 | 11.7 |
+| CPU icon only, after | 0.08% | 61.8 | 11.7 |
+
+The largest improvement came with the icon alone. Average sampler thread CPU in that mode fell from 0.35% to 0.06% of one core. Memory stayed close to the previous measurements, with small increases in both layouts showing live text. AppKit still captured status item snapshots during a ten-second profile. Removing RAM switched the menu bar to a wider layout and resetting restored the narrow layout. Both displayed the selected readings. Multi-display updates remain unverified.
+
+The packaged arm64 application ran separately for 30 one-second intervals per mode after five seconds of warm-up. Both layouts with live text exceeded the CPU review thresholds. Both menu-only layouts exceeded the resident memory threshold. The runs are shorter than the idle protocol and host load varied. macOS physical footprint and Windows private working set have different accounting rules.
+
+| Packaged mode | Median CPU | 95th percentile CPU | Resident MiB | Physical footprint MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Overlay and menu bar | 1.37% | 1.80% | 73.8 | 16.7 |
+| Menu bar only | 1.12% | 1.44% | 66.6 | 14.8 |
+| CPU icon only | 0.12% | 0.26% | 63.7 | 12.7 |
+
+#### Earlier macOS checks
+
+The following observations predate the native UI migration.
 
 On 2026-12-16, an M1 Pro Mac with 16 GiB of memory ran the ARM64 release build on macOS 27.3 (26C5035r) with Xcode 27.1, Metal Toolchain 27A266a and Rust 1.100.1. Formatting, Clippy with warnings denied and six tests in both debug and release profiles passed. The probe returned all eight readings. Both the probe and a separate IOKit registry query reported 851 MiB of system memory in use by the GPU during one check. GPU utilization varied between samples.
 

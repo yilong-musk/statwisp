@@ -7,7 +7,7 @@ The probe and desktop prototype share one measurement path. The desktop choices 
 | Concern | Selection | Status |
 | --- | --- | --- |
 | Application language | Rust 2024, toolchain 1.100.1, Cargo workspace, resolver 3 | In use |
-| Measurements | `sysinfo 0.40.4`, Windows network counters via `sysinfo 0.32.1` and graphics via `nvapi 0.1.4`, `nvml-wrapper 0.13` on Windows and Linux, and `iokit 0.7` on macOS | In use |
+| Measurements | `sysinfo 0.40.4`, Windows network counters via `sysinfo 0.32.1` and graphics via `nvapi 0.1.4`, `nvml-wrapper 0.13` on Windows and Linux, and macOS counters via `iokit 0.7` and `sysctl 0.7` | In use |
 | Configuration | `serde` derive and `toml` for validation, `toml_edit` for edits and `tempfile` for replacement | In use |
 | Scheduling | One standard-library worker, interruptible command channel, latest-value slot | In use |
 | Desktop lifecycle | `winit` event loop with typed user events and explicit quit | In use |
@@ -25,7 +25,7 @@ Keep one long-lived [System](https://docs.rs/sysinfo/0.40.4/sysinfo/struct.Syste
 
 The [Windows network sampler](../crates/statwisp/src/network.rs) pins the network feature of `sysinfo 0.32.1` as `interface-counters`. Its separate refresh method reads known interfaces with `GetIfEntry2`. Version 0.40.4 also enumerates adapter addresses on each refresh. Remove the extra dependency when the main provider supports counter-only refreshes.
 
-The [macOS adapter](../crates/statwisp/src/macos.rs) reads storage driver statistics from IOKit on each sample to handle device changes. On Apple silicon it caches the accelerator service and reads utilization and shared memory from its performance statistics. If the service stops returning statistics, the next sample looks it up again.
+The [macOS adapter](../crates/statwisp/src/macos.rs) reads network byte counters from the Darwin interface table. If the table is unavailable or malformed, it uses `sysinfo` for that sample. It reads IOKit counters from retained physical storage drivers. It repeats discovery after ten seconds or a failed counter or membership check. On Apple silicon it caches the accelerator service and reads utilization and shared memory from its performance statistics. If the service stops returning statistics, the next sample looks it up again.
 
 The [GPU adapter](../crates/statwisp/src/gpu.rs) reads NVIDIA utilization and memory on the worker. Windows tries the system NVAPI library first. It uses NVAPI only when it finds one physical GPU and can read both counters at startup. Used VRAM is the difference between the dedicated memory available to applications and the amount currently free. The meter uses total physical VRAM as its scale.
 
@@ -45,7 +45,7 @@ The event loop waits until the active reading expires or a native event arrives.
 
 Use [tray-icon](https://docs.rs/tray-icon/latest/tray_icon/) and its re-exported menu types. It provides a common event path for the Windows notification area, AppKit status items and Linux StatusNotifierItem. On Linux disable the default features and enable `ksni`. Inspect the resolved feature tree to ensure no dependency re-enables the GTK backend. Create the status item after the main loop has started, especially on macOS.
 
-The [macOS menu bar adapter](../crates/statwisp/src/desktop/tray/menu_bar.rs) draws an AppKit image in the existing status button. It shares compact number formatting, column grouping, status labels and meter colors with the Windows taskbar. It skips image replacement when only unselected readings change. When AppKit reports an occluded status window with a visible menu bar, the adapter pairs adjacent readings until the screen or metric selection changes.
+The [macOS menu bar adapter](../crates/statwisp/src/desktop/tray/menu_bar.rs) uses a layer-backed `NSImageView` beneath the status button’s mouse tracking view. A blank image reserves the native button width. Only layout changes replace this spacer, so updating the readings avoids resizing the button. It shares compact number formatting, column grouping, status labels and meter colors with the Windows taskbar. It skips image replacement when only unselected readings change. When AppKit reports an occluded status window with a visible menu bar, the adapter pairs adjacent readings until the screen or metric selection changes.
 
 Pass the current readings, icon level, tooltip and menu labels to each adapter. Keep native menu objects on their owner thread. Do not assume a successful constructor means a panel is displaying the icon. If the host cannot be monitored, keep the interactive window available.
 
@@ -58,6 +58,8 @@ On Windows the [taskbar observer](../crates/statwisp/src/desktop/taskbar/shell.r
 The [panel](../crates/statwisp/src/desktop/panel.rs) uses the shared metric order, formatted readings and [palette](../crates/statwisp/src/desktop/panel/palette.rs). Its layout produces a short list of rectangles and labels whenever a redraw is requested. Monitor and taskbar updates compare the selected readings and status to their previous values. Sampling leaves open editors alone.
 
 The [Windows renderer](../crates/statwisp/src/desktop/gdi.rs) draws with GDI and copies the finished bitmap to the window. The [macOS renderer](../crates/statwisp/src/desktop/macos.rs) draws an AppKit image using native text metrics. The [Linux renderer](../crates/statwisp/src/desktop/linux.rs) uses Cairo and presents a software buffer through X11 or Wayland. The desktop creates no GPU rendering device or continuous frame timer.
+
+On macOS each window and the menu bar strip keep their own AppKit drawing resources. They reuse fonts, palette colors and the last measured string in each text position. Size and scale changes invalidate the window image. While AppKit reports the monitor fully occluded, samples still update the menu bar. The monitor requests a redraw when it becomes visible again.
 
 The default `x11` feature enables X Shape input control and [window opacity](../crates/statwisp/src/desktop/x11.rs). Wayland stays enabled with `--no-default-features`. Its compositor controls placement and stacking.
 

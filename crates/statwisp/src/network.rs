@@ -39,6 +39,13 @@ pub(super) fn collect(
     selected: &[String],
     counters: &mut DeviceCounters,
 ) {
+    #[cfg(target_os = "macos")]
+    {
+        if crate::macos::network_counters(selected, counters).is_some() {
+            return;
+        }
+        counters.clear();
+    }
     #[cfg(target_os = "linux")]
     if let Ok(data) = std::fs::read_to_string("/proc/net/dev") {
         if parse_dev(&data, selected, counters).is_some() {

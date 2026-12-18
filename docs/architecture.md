@@ -8,7 +8,7 @@ The default starts with the native status item and a 300 × 116 overlay with all
 
 [Overlay on Windows](images/windows-overlay.png) · [Right-click menu](images/windows-menu.png)
 
-The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default and offers an icon-only mode. Use text for the exact reading and preserve a visible unavailable state even without color.
+The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default. The status menu and overlay menu can switch to a template CPU icon and back. These shortcuts save only the compact preference and synchronize it with an open Settings draft. The menu and tooltip retain all eight readings.
 
 On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows the selected metrics independently of overlay visibility. The strip shares the overlay’s direction arrows, meter order and segment colors. It adapts contrast to the Windows system theme and combines adjacent segments in pairs on short taskbars. It uses the same commands as the tray. The taskbar has its own window handle and never writes overlay placement.
 
@@ -59,11 +59,13 @@ A snapshot carries a monotonic `Instant`, optional CPU, RAM and GPU percentages,
 | Network | For each selected interface, subtract previous cumulative counts, sum deltas, divide by actual elapsed seconds. | Empty, renamed, added, removed or reset counters invalidate one interval. Preserve a genuine zero. |
 | Timing | Take a fresh baseline after reconfiguration or resume. | Ignore CPU, disk and network deltas below the library minimum or above three configured periods. RAM, GPU and VRAM can still update. |
 
+The [macOS sampler](../crates/statwisp/src/macos.rs) retains physical storage drivers and checks their registry membership and byte counters on every disk sample. It repeats discovery on the first disk sample after ten seconds or on the next sample after a driver disappears or fails to return counters. Newly attached disks can take up to one scan period plus a sampling interval to contribute rates.
+
 The [Windows sampler](../crates/statwisp/src/windows.rs) refreshes I/O counters on known volumes each interval. It enumerates volumes again when the drive-letter mask changes or becomes unavailable, and on the first sample after ten seconds to catch folder mounts.
 
 On Windows the [network sampler](../crates/statwisp/src/network.rs) discovers adapters on the first network sample and on the first sample at least ten seconds after each discovery. In between, it updates counters by interface ID. Rebuilding the list also picks up a replacement adapter with the same name. A disconnected adapter can appear idle until the next scan.
 
-On Linux the sampler reads receive and transmit byte counters together from `/proc/net/dev`. If reading or parsing fails, it discards partial results and falls back to `sysinfo` for the entire sample. macOS uses `sysinfo` directly. With no interface filter the probe sums all interfaces exposed by the provider. This measures aggregate interface traffic. VPNs, bridges and loopback can count the same payload more than once. For a physical-link reading select the exact interface name. A filter matches the available names in its list and returns no network reading if none match.
+On Linux the sampler reads receive and transmit byte counters together from `/proc/net/dev`. On macOS a single `IFMIB_IFALLDATA` table supplies the interface names and both byte counters without enumerating addresses per interface. On either platform a read or parse failure discards partial results and falls back to `sysinfo` for the entire sample. With no interface filter the probe sums all interfaces exposed by the provider. This measures aggregate interface traffic. VPNs, bridges and loopback can count the same payload more than once. For a physical-link reading select the exact interface name. A filter matches the available names in its list and returns no network reading if none match.
 
 Example: 15,000 additional received bytes over 1.5 seconds gives 10,000 B/s even when the requested period is one second. If an adapter vanishes at the next tick, both rate fields show `--` for one interval.
 

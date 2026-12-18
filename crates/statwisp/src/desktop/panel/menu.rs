@@ -9,6 +9,14 @@ pub(in crate::desktop) struct Menu {
 impl Menu {
     pub fn new(app: &Desktop) -> Self {
         let mut items = Vec::new();
+        #[cfg(target_os = "macos")]
+        if app.tray.is_some() {
+            items.push((
+                "Compact menu bar",
+                Command::ToggleCompact,
+                Some(app.runtime.settings().draft().macos.compact_menu_bar),
+            ));
+        }
         #[cfg(target_os = "windows")]
         {
             use crate::desktop::Surface;

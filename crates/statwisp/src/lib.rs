@@ -61,6 +61,8 @@ struct Baseline {
 pub struct Sampler {
     system: Option<System>,
     networks: Option<network::Networks>,
+    #[cfg(target_os = "macos")]
+    disks: macos::Disks,
     #[cfg(not(target_os = "macos"))]
     disks: Option<Disks>,
     #[cfg(target_os = "windows")]
@@ -84,6 +86,8 @@ impl Sampler {
             (system, networks) => Ok(Self {
                 system: system.ok(),
                 networks: networks.ok(),
+                #[cfg(target_os = "macos")]
+                disks: macos::Disks::default(),
                 #[cfg(not(target_os = "macos"))]
                 disks: Disks::new().ok(),
                 #[cfg(target_os = "windows")]
@@ -184,7 +188,7 @@ impl Sampler {
 
     #[cfg(target_os = "macos")]
     fn disk_counters(&mut self) {
-        macos::disk_counters(&mut self.current.disk);
+        self.disks.collect(&mut self.current.disk);
     }
 
     #[cfg(not(target_os = "macos"))]
