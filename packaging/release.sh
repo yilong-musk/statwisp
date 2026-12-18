@@ -8,6 +8,8 @@ fail() {
     exit 1
 }
 
+signing_key=${STATWISP_UPDATE_PRIVATE_KEY:-}
+unset STATWISP_UPDATE_PRIVATE_KEY
 version=$(cargo pkgid --locked -p statwisp)
 version=${version##*#}
 number='(0|[1-9][0-9]*)'
@@ -37,13 +39,44 @@ check_files() {
     done
 }
 
+manifest() {
+    local file size digest separator=""
+    printf '{"version":"%s","packages":[' "$version"
+    for file in "${packages[@]}"; do
+        size=$(stat -c %s "$file")
+        (( size > 0 && size <= 134217728 )) || fail "Unsupported update size for $file"
+        digest=$(sha256sum "$file")
+        printf '%s{"file":"%s","size":%s,"sha256":"%s"}' "$separator" "$file" "$size" "${digest%% *}"
+        separator=,
+    done
+    printf ']}\n'
+}
+
+verify_signature() {
+    [[ ${STATWISP_UPDATE_PUBLIC_KEY:-} =~ ^[a-f0-9]{64}$ ]] || fail "Missing or invalid update public key"
+    local public
+    public=$(mktemp)
+    printf '302a300506032b6570032100%s' "$STATWISP_UPDATE_PUBLIC_KEY" | xxd -r -p > "$public"
+    openssl pkeyutl -verify -pubin -inkey "$public" -keyform DER -rawin -in update.json -sigfile update.json.sig
+    rm -f "$public"
+}
+
+sign() {
+    [[ -n $signing_key ]] || fail "Missing Ed25519 signing key"
+    check_files dist "${packages[@]}" SHA256SUMS update.json
+    cd dist
+    manifest | cmp - update.json || fail "Update manifest does not match packages"
+    openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$signing_key") -in update.json -out update.json.sig
+    verify_signature
+}
+
 assemble() {
     check_files incoming/package-linux "${linux[@]}"
     check_files incoming/package-macos "${macos[@]}"
     check_files incoming/package-windows "${windows[@]}"
     mkdir dist
     cp incoming/package-{linux,macos,windows}/* dist/
-    (cd dist && sha256sum "${packages[@]}" > SHA256SUMS)
+    (cd dist && sha256sum "${packages[@]}" > SHA256SUMS && manifest > update.json)
 }
 
 api() {
@@ -70,11 +103,13 @@ check_target() {
 
 draft() {
     local id url expected prerelease=false
-    local files=("${packages[@]}" SHA256SUMS)
+    local files=("${packages[@]}" SHA256SUMS update.json update.json.sig)
     local flags=(--draft --target "$GITHUB_SHA" --title "StatWisp $version" --generate-notes)
     check_files dist "${files[@]}"
     cd dist
     sha256sum "${packages[@]}" | cmp - SHA256SUMS || fail "Package checksums do not match"
+    manifest | cmp - update.json || fail "Update manifest does not match packages"
+    verify_signature
     expected=$(sha256sum "${files[@]}" | jq -Rn '
         [inputs | split("  ") | {name: .[1], digest: ("sha256:" + .[0])}]')
     check_target
@@ -104,6 +139,7 @@ case ${1:-} in
     version) echo "$version" ;;
     preflight) check_target ;;
     assemble) assemble ;;
+    sign) sign ;;
     draft) draft ;;
-    *) fail "Usage: $0 {version|preflight|assemble|draft}" ;;
+    *) fail "Usage: $0 {version|preflight|assemble|sign|draft}" ;;
 esac

@@ -20,6 +20,7 @@ pub(crate) enum Edit {
     AllSpaces,
     #[cfg(target_os = "macos")]
     CompactMenuBar,
+    AutoCheck,
     Pin,
     ClickThrough,
     All,
@@ -89,6 +90,7 @@ impl Editor {
             Edit::CompactMenuBar => {
                 self.draft.macos.compact_menu_bar = !self.draft.macos.compact_menu_bar
             }
+            Edit::AutoCheck => self.draft.updates.auto_check = !self.draft.updates.auto_check,
             Edit::Pin => overlay.always_on_top = !overlay.always_on_top,
             Edit::All => sampling.interfaces.clear(),
             Edit::Interface(index) => {
@@ -202,6 +204,11 @@ impl Editor {
             );
             y += 29;
         };
+        toggle(
+            labels.auto_check,
+            self.draft.updates.auto_check,
+            Edit::AutoCheck,
+        );
         if !wayland {
             toggle(labels.pin, overlay.always_on_top, Edit::Pin);
         }

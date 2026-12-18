@@ -174,6 +174,7 @@ fn status_host_recovery() -> Result<()> {
                 .map_err(|e| format!("Initial status registration failed: {e}"))?;
             let menu = Proxy::new(&bus, name, "/MenuBar", "com.canonical.dbusmenu").await?;
             item(&menu, "Show overlay").await?;
+            item(&menu, "Check for updates").await?;
             item(&menu, "CPU ").await?;
             item(&menu, "Down ").await?;
             click(&menu, "Pause sampling").await?;

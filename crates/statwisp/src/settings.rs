@@ -32,7 +32,15 @@ pub struct Draft {
     pub taskbar: Taskbar,
     #[serde(default)]
     pub macos: MacOS,
+    #[serde(default)]
+    pub updates: Updates,
     pub overlay: Overlay,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Updates {
+    pub auto_check: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -376,6 +384,9 @@ impl Draft {
                 .collect();
             set("sampling", "interfaces", interfaces.into());
         }
+        if source.is_none() || self.updates != active.draft().updates {
+            set("updates", "auto_check", self.updates.auto_check.into());
+        }
         set("taskbar", "visible", self.taskbar.visible.into());
         if source.is_none() || self.macos != active.draft().macos {
             set("macos", "all_spaces", self.macos.all_spaces.into());
@@ -488,6 +499,7 @@ mod tests {
         let mut draft = active.draft().clone();
         draft.sampling.interfaces = vec![r#"Mobile "A""#.into(), "Wi-Fi".into()];
         draft.language = Language::SimplifiedChinese;
+        draft.updates.auto_check = true;
         draft.overlay.visible = false;
         let saved = draft.save(&path, &active)?;
         assert_eq!(

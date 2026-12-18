@@ -20,3 +20,6 @@ size = "medium"
 [macos]
 all_spaces = false
 compact_menu_bar = false
+
+[updates]
+auto_check = false

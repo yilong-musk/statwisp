@@ -10,6 +10,7 @@ AllowSkipFiles off
 
 !include "x64.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 ; Keep the per-user registration and custom path from Inno Setup.
 !define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\StatWisp_is1"
@@ -30,6 +31,19 @@ Function .onInit
     ${If} $0 != ""
     ${AndIf} ${FileExists} "$0\statwisp.exe"
         GetFullPathName $PreviousDir "$0"
+    ${EndIf}
+    ${GetParameters} $1
+    ${GetOptions} $1 "/UPDATE" $2
+    ${Unless} ${Errors}
+        GetFullPathName $2 "$INSTDIR"
+        ${If} $PreviousDir == ""
+        ${OrIf} $PreviousDir != $2
+        ${OrIf} ${FileExists} "$2\statwisp.portable"
+            SetErrorLevel 3
+            Abort
+        ${EndIf}
+    ${EndUnless}
+    ${If} $PreviousDir != ""
         StrCpy $INSTDIR "$PreviousDir"
     ${EndIf}
 FunctionEnd

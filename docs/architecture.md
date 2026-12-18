@@ -4,7 +4,7 @@
 
 ## What the user sees
 
-The default starts with the native status item and a 253 × 116 overlay with two network rates and five meters. A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) offers pause or resume, metric editing, settings and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar readings and tray icon share two visibility switches. The overlay switch requires a working status item. Both switches save immediately, preserving pending edits in Settings. The taskbar readings and tray icon open the menu in a separate popup. Left-clicking the tray icon opens its native menu with detailed readings and recovery controls.
+The default starts with the native status item and a 253 × 116 overlay with two network rates and five meters. A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) offers pause or resume, metric editing, settings, update checks and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar readings and tray icon share two visibility switches. The overlay switch requires a working status item. Both switches save immediately, preserving pending edits in Settings. The taskbar readings and tray icon open the menu in a separate popup. Left-clicking the tray icon opens its native menu with detailed readings and recovery controls.
 
 [Overlay on Windows](images/windows-overlay-default.png) · [Right-click menu](images/windows-menu.png)
 
@@ -127,4 +127,10 @@ The [placement store](../crates/statwisp/src/desktop/placement.rs) keeps logical
 
 Click-through requires a registered status item. The monitor uses AppKit’s `ignoresMouseEvents` on macOS and an empty input shape on X11. Settings and recovery open an interactive window. The controller recreates the window when its input mode changes, leaving the sampler intact.
 
-No accounts, telemetry, background network requests, privileged helper or persistent sample history are planned for the first release.
+## Application updates
+
+The [update controller](../crates/statwisp/src/desktop/updates.rs) shares the desktop event loop and uses a separate worker during checks, downloads and installation. The monitor keeps running while the update window is open. The `[updates]` setting `auto_check` defaults to false. The last check time and skipped version live beside the placement file in `updates.json`. There is no resident updater, telemetry or sample history.
+
+The [updater](../crates/statwisp/src/updater/mod.rs) contacts GitHub Releases through the system curl client over HTTPS. It accepts only newer stable versions and constructs asset paths from a fixed repository and the local installation type. A compiled Ed25519 public key authenticates the manifest before the client trusts a package name, byte length or digest. The maximum package size is 128 MiB. The client checks the downloaded length and SHA-256 before invoking any installation tool.
+
+Windows starts a short-lived PowerShell process that waits for the application to exit. The Linux portable and macOS installers stage a candidate on the destination filesystem and probe its version before replacement. They retain a backup until the new process spawns. DEB updates use a PackageKit transaction on the system bus. The desktop releases its instance lock before relaunching with the original arguments. A successful process launch does not guarantee a healthy desktop session. See [release validation](releases.md#check-in-app-upgrades).

@@ -2,7 +2,7 @@
 
 StatWisp is a desktop system monitor for macOS, Windows and Linux, built with Rust and native desktop windows. Keep live readings in a floating overlay, the macOS menu bar or the Windows taskbar.
 
-[Run from source](#run-from-source) · [Build a macOS app](#build-a-local-macos-app) · [User guide](docs/usage.md) · [Configuration](docs/architecture.md#configuration-and-storage)
+[Run from source](#run-from-source) · [Build a macOS app](#build-a-local-macos-app) · [User guide](docs/usage.md) · [Updates](docs/usage.md#update-statwisp) · [Configuration](docs/architecture.md#configuration-and-storage)
 
 | macOS | Windows |
 | :---: | :---: |
