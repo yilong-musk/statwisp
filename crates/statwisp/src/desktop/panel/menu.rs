@@ -1,5 +1,5 @@
 use super::{Command, Frame, Palette, Rect};
-use crate::desktop::Desktop;
+use crate::desktop::{Desktop, Surface};
 
 pub(in crate::desktop) struct Menu {
     pub items: Vec<(&'static str, Command, Option<bool>)>,
@@ -13,26 +13,30 @@ impl Menu {
         let draft = app.runtime.settings().draft();
         let labels = draft.language.labels();
         let mut items = Vec::new();
-        #[cfg(target_os = "macos")]
         if app.tray.is_some() {
+            let visible = if app.editor.is_some() {
+                draft.overlay.visible
+            } else {
+                app.main.is_some()
+            };
             items.push((
-                labels.compact,
+                labels.overlay,
+                Command::SetVisibility(Surface::Overlay, !visible),
+                Some(visible),
+            ));
+            #[cfg(target_os = "macos")]
+            items.push((
+                labels.menu_bar_widget,
                 Command::ToggleCompact,
-                Some(draft.macos.compact_menu_bar),
+                Some(!draft.macos.compact_menu_bar),
             ));
         }
         #[cfg(target_os = "windows")]
-        {
-            use crate::desktop::Surface;
-            for (label, surface, on) in [
-                (labels.overlay, Surface::Overlay, draft.overlay.visible),
-                (labels.taskbar, Surface::Taskbar, draft.taskbar.visible),
-            ] {
-                if app.tray.is_some() || surface == Surface::Taskbar {
-                    items.push((label, Command::SetVisibility(surface, !on), Some(on)));
-                }
-            }
-        }
+        items.push((
+            labels.taskbar,
+            Command::SetVisibility(Surface::Taskbar, !draft.taskbar.visible),
+            Some(draft.taskbar.visible),
+        ));
         items.push((
             if app.runtime.paused() {
                 labels.resume
@@ -44,10 +48,6 @@ impl Menu {
         ));
         items.push((labels.open_metrics, Command::Metrics, None));
         items.push((labels.open_settings, Command::Settings, None));
-        #[cfg(not(target_os = "windows"))]
-        if app.tray.is_some() {
-            items.push((labels.hide_overlay, Command::Close, None));
-        }
         items.push((labels.check_updates, Command::CheckUpdates, None));
         items.push((labels.quit, Command::Quit, None));
         Self {

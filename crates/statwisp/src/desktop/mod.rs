@@ -112,10 +112,10 @@ enum Event {
     StatusMenu(PhysicalPosition<i32>),
 }
 
-#[cfg(target_os = "windows")]
 #[derive(Clone, Copy, PartialEq)]
 enum Surface {
     Overlay,
+    #[cfg(target_os = "windows")]
     Taskbar,
 }
 
@@ -125,10 +125,7 @@ enum Command {
     Done,
     Scroll(isize),
     Menu(PhysicalPosition<i32>),
-    #[cfg(target_os = "windows")]
     SetVisibility(Surface, bool),
-    #[cfg(target_os = "macos")]
-    MenuBarClick,
     #[cfg(target_os = "macos")]
     ToggleCompact,
     TogglePause,
@@ -267,12 +264,12 @@ impl Desktop {
             && self.runtime.settings().overlay().click_through
     }
 
-    #[cfg(target_os = "windows")]
     fn set_visibility(&mut self, surface: Surface, enabled: bool) -> Result<(), String> {
         let active = self.runtime.settings();
         let mut draft = active.draft().clone();
         match surface {
             Surface::Overlay => draft.overlay.visible = enabled,
+            #[cfg(target_os = "windows")]
             Surface::Taskbar => draft.taskbar.visible = enabled,
         }
         if &draft != active.draft() {
@@ -488,13 +485,6 @@ impl Desktop {
                 );
             }
             #[cfg(target_os = "macos")]
-            Command::MenuBarClick => {
-                if !self.runtime.settings().draft().macos.compact_menu_bar {
-                    self.command(el, Command::ToggleOverlay);
-                }
-                return;
-            }
-            #[cfg(target_os = "macos")]
             Command::ToggleCompact => {
                 let active = self.runtime.settings();
                 let mut draft = active.draft().clone();
@@ -513,7 +503,6 @@ impl Desktop {
                     }
                 }
             }
-            #[cfg(target_os = "windows")]
             Command::SetVisibility(surface, enabled) => {
                 if let Err(error) = self.set_visibility(surface, enabled) {
                     self.error = Some(error);

@@ -101,12 +101,13 @@ pub enum Metric {
 }
 
 impl Metric {
-    pub const DEFAULTS: [Self; 7] = [
+    pub const DEFAULTS: &[Self] = &[
         Self::Download,
         Self::Upload,
         Self::Cpu,
         Self::Ram,
         Self::Gpu,
+        #[cfg(not(target_os = "macos"))]
         Self::Vram,
         Self::DiskActivity,
     ];
@@ -166,13 +167,6 @@ impl Metric {
             Self::GpuFreq => "G.Freq",
             Self::GpuPower => "G.Pwr",
         }
-    }
-
-    pub fn is_sensor(self) -> bool {
-        matches!(
-            self,
-            Self::CpuFreq | Self::CpuPower | Self::GpuFreq | Self::GpuPower
-        )
     }
 
     pub fn is_network(self) -> bool {
@@ -458,7 +452,7 @@ mod tests {
         assert_eq!(defaults.draft().metrics, Metric::DEFAULTS);
         let legacy = DEFAULTS
             .lines()
-            .filter(|line| !line.starts_with("metrics =") && !line.starts_with("language ="))
+            .filter(|line| !line.starts_with("language ="))
             .collect::<Vec<_>>()
             .join("\n");
         assert_eq!(Settings::parse(&legacy).expect("legacy defaults"), defaults);

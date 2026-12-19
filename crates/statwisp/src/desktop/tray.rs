@@ -49,22 +49,7 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             }
         }));
     }
-    #[cfg(target_os = "macos")]
-    {
-        let target = std::sync::Arc::downgrade(proxy);
-        TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
-            if let TrayIconEvent::Click {
-                button: tray_icon::MouseButton::Left,
-                button_state: tray_icon::MouseButtonState::Up,
-                ..
-            } = event
-                && let Some(proxy) = target.upgrade()
-            {
-                let _ = proxy.send_event(Event::Command(Command::MenuBarClick));
-            }
-        }));
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(target_os = "windows"))]
     TrayIconEvent::set_event_handler(Some(|_: TrayIconEvent| {}));
 }
 

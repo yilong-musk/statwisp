@@ -4,11 +4,11 @@
 
 ## What the user sees
 
-The default starts with the native status item and a 253 × 116 overlay with two network rates and five meters. A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) offers pause or resume, metric editing, settings, update checks and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar readings and tray icon share two visibility switches. The overlay switch requires a working status item. Both switches save immediately, preserving pending edits in Settings. The taskbar readings and tray icon open the menu in a separate popup. Left-clicking the tray icon opens its native menu with detailed readings and recovery controls.
+The default overlay shows two network rates and four meters on macOS (214 × 116). Windows and Linux include a fifth meter for graphics memory (253 × 116). A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) uses the same item order on all platforms. The overlay switch comes first when a status item is available. Windows and macOS add a second switch for taskbar or menu bar readings. All platforms then offer pause or resume, metric editing, settings, update checks and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar and tray share the same context menu. Visibility switches save immediately, preserving pending edits in Settings. Left-clicking the tray icon opens its native menu with detailed readings and recovery controls.
 
 [Overlay on Windows](images/windows-overlay-default.png) · [Right-click menu](images/windows-menu.png)
 
-The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default. The status menu and overlay menu can switch to a template CPU icon and back. These shortcuts save only the compact preference and synchronize it with an open Settings draft. The menu and Mac tooltip show the default readings, both disk rates and available selected sensors.
+The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default. The overlay’s Menu bar widget switch and the status menu’s Compact menu bar option control the same preference with opposite states. Both shortcuts save only the compact preference and synchronize it with an open Settings draft. The menu and Mac tooltip show the default readings, graphics memory, both disk rates and available selected sensors.
 
 On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows the selected metrics independently of overlay visibility. The strip shares the overlay’s direction arrows, meter order and segment colors. It adapts contrast to the Windows system theme and combines adjacent segments in pairs on short taskbars. It uses the same commands as the tray. The taskbar has its own window handle and never writes overlay placement.
 
@@ -76,7 +76,7 @@ The [desktop binary](../crates/statwisp/src/desktop/mod.rs) owns the native adap
 ## Runtime protocol for the desktop
 
 1. Run the `winit` event loop on the main thread. Install menu callbacks before registering the status item. Open the panel when requested, when startup settings fail validation or when the status item is unavailable.
-2. Create the sampler on its worker. Collect the default readings, disk transfer rates and selected sensors for a registered tray. The command-line probe requests every metric. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Application resume and changes to sampling reset the active baseline.
+2. Create the sampler on its worker. Collect the default readings, graphics memory, disk transfer rates and selected sensors for a registered tray. The command-line probe requests every metric. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Application resume and changes to sampling reset the active baseline.
 3. Replace the latest update under a short-lived mutex. Send `SampleReady` only when the slot was empty. Post after unlocking. Stop the worker if delivery fails.
 4. The main thread awaits a typed event or the stale deadline. The receiver takes the newest sample under the same lock. It formats a shared `View` after unlocking. Menu and window commands use the event channel directly and never overwrite one another.
 5. Mark readings stale after three periods even when the worker stops. Pausing removes the deadline. A missing provider leaves the other metrics live.
@@ -87,12 +87,12 @@ Window visibility, click-through and sampling are independent. Hiding a view doe
 
 ## Configuration and storage
 
-The [example](../config/statwisp.example.toml) sets the built-in defaults for both the desktop and the probe. The parser accepts schema 1 and rejects unknown keys. The `taskbar` and `macos` tables and the `overlay.skin` and `overlay.size` fields are optional for compatibility with existing files. The desktop keeps requested preferences separate from effective platform capabilities.
+The [example](../config/statwisp.example.toml) omits `metrics` so the desktop and probe load the [platform defaults](../crates/statwisp/src/settings.rs). The parser accepts schema 1 and rejects unknown keys. The `taskbar` and `macos` tables and the `overlay.skin` and `overlay.size` fields are optional for compatibility with existing files. The desktop keeps requested preferences separate from effective platform capabilities.
 
 | Key | Default | Policy |
 | --- | --- | --- |
 | `language` | `"en"` | Optional desktop language. Choose `"en"`, `"zh-CN"` or `"zh-TW"`. |
-| `metrics` | `download`, `upload`, `cpu`, `ram`, `gpu`, `vram`, `disk_activity` | Optional ordered array of unique keys. Also accepts `read`, `write`, `cpu_freq`, `cpu_power`, `gpu_freq` and `gpu_power`. At least one entry is required. |
+| `metrics` | `download`, `upload`, `cpu`, `ram`, `gpu`, `disk_activity` | Windows and Linux also include `vram` before `disk_activity` by default. Optional ordered array of unique keys. Also accepts `read`, `write`, `cpu_freq`, `cpu_power`, `gpu_freq` and `gpu_power`. At least one entry is required. |
 | `sampling.interval_ms` | 1000 | Integer from 500 through 10000. Reset the baseline on change. |
 | `sampling.interfaces` | `[]` | Array of exact, nonblank interface names. An empty list selects all. |
 | `taskbar.visible` | true | Show readings beside the Windows notification area when space permits. Other platforms preserve this value. |
@@ -103,7 +103,7 @@ The [example](../config/statwisp.example.toml) sets the built-in defaults for bo
 | `macos.compact_menu_bar` | false | Replace live columns with a CPU icon and retain the tooltip and readings menu. |
 | `overlay.opacity_percent` | 80 | Integer from 20 through 100. Applies to the monitor window where supported. |
 | `overlay.skin` | `"classic"` | Use `"classic"` or `"graphite"`. Older files open in Classic until a skin is saved. |
-| `overlay.size` | `"medium"` | Select `"small"` (209 × 100), `"medium"` (253 × 116) or `"large"` (297 × 136) in logical pixels with the default metrics. Width adapts to the selection. Settings and confirmation windows have independent sizes. |
+| `overlay.size` | `"medium"` | Select `"small"`, `"medium"` or `"large"`. See [overlay sizes](usage.md#settings) for dimensions with the default metrics. Width adapts to the selection. Settings and confirmation windows have independent sizes. |
 
 The [localized UI glossaries](../crates/statwisp/locales) document the interface strings for each language. The build generates a Rust struct from the English keys and initializes it for each language. Missing, extra and empty translations fail the build. The desktop embeds all three glossaries and refreshes cached labels on a language change, even while sampling is paused.
 
