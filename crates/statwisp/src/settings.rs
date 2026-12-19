@@ -19,7 +19,7 @@ pub const MAX_OPACITY: u8 = 100;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings(Draft);
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Draft {
     schema_version: u32,
@@ -37,19 +37,19 @@ pub struct Draft {
     pub overlay: Overlay,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Updates {
     pub auto_check: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Taskbar {
     pub visible: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct MacOS {
     pub all_spaces: bool,
@@ -62,14 +62,14 @@ impl Default for Taskbar {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Sampling {
     pub interval_ms: u64,
     pub interfaces: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Overlay {
     pub visible: bool,
@@ -82,7 +82,7 @@ pub struct Overlay {
     pub size: OverlaySize,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Metric {
     Download,
@@ -132,7 +132,7 @@ impl Metric {
         Self::DEFAULTS.to_vec()
     }
 
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Self::Download => "download",
             Self::Upload => "upload",
@@ -193,7 +193,7 @@ impl Metric {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Skin {
     #[default]
@@ -219,7 +219,7 @@ impl Skin {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum OverlaySize {
     Small,
@@ -291,6 +291,27 @@ fn parse_document(source: &str) -> Result<DocumentMut, String> {
 }
 
 impl Settings {
+    pub fn default_path() -> Result<std::path::PathBuf, String> {
+        Ok(dirs::config_dir()
+            .ok_or("Cannot locate the user configuration directory")?
+            .join(if cfg!(target_os = "linux") {
+                "statwisp"
+            } else {
+                "StatWisp"
+            })
+            .join("statwisp.toml"))
+    }
+
+    pub fn read(path: &Path, default_if_missing: bool) -> Result<Self, String> {
+        match fs::read_to_string(path) {
+            Ok(source) => Self::parse(&source),
+            Err(error) if error.kind() == io::ErrorKind::NotFound && default_if_missing => {
+                Self::defaults()
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     pub fn defaults() -> Result<Self, String> {
         Self::parse(DEFAULTS)
     }

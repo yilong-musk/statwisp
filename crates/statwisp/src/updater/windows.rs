@@ -30,7 +30,8 @@ pub(super) fn suffix(exe: &Path) -> Option<&'static str> {
     let suffix = package_for(exe, registered.as_deref())?;
     if suffix == SETUP {
         let key = key.ok()?;
-        if key.get_value::<String, _>("DisplayName").ok()? != "StatWisp"
+        if key.get_value::<String, _>("Edition").ok()? != super::EDITION
+            || key.get_value::<String, _>("DisplayName").ok()? != "StatWisp"
             || key.get_value::<String, _>("DisplayVersion").ok()? != super::CURRENT
         {
             return None;
@@ -78,12 +79,23 @@ pub(super) fn install(download: Download, exe: &Path) -> io::Result<Restart> {
     let package = download.dir.path().join(&download.package.file);
     let portable = download.package.file.ends_with(PORTABLE);
     let payload = if portable {
-        let new = download.dir.path().join("new.exe");
-        run(command(system("tar.exe")?)
-            .args(["-xOf"])
-            .arg(&package)
-            .arg("statwisp.exe")
-            .stdout(fs::File::create_new(&new)?))?;
+        for name in [
+            "statwisp-cli.exe",
+            #[cfg(feature = "full")]
+            "statwisp-rune.exe",
+            "statwisp.exe",
+        ] {
+            let new = download.dir.path().join(name);
+            run(command(system("tar.exe")?)
+                .args(["-xOf"])
+                .arg(&package)
+                .arg(name)
+                .stdout(fs::File::create_new(&new)?))?;
+            if new.metadata()?.len() == 0 {
+                return Err(io::Error::other("Empty update component"));
+            }
+        }
+        let new = download.dir.path().join("statwisp.exe");
         probe(&new, &download.version)?;
         new
     } else {
@@ -102,6 +114,7 @@ pub(super) fn install(download: Download, exe: &Path) -> io::Result<Restart> {
         .env("SW_PAYLOAD", payload)
         .env("SW_VERSION", download.version.to_string())
         .env("SW_CURRENT", super::CURRENT)
+        .env("SW_EDITION", super::EDITION)
         .env("SW_PORTABLE", if portable { "1" } else { "0" })
         .env("SW_CONFIG", env::args_os().nth(1).unwrap_or_default());
     helper.spawn()?;

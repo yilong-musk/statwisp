@@ -2,7 +2,7 @@ Unicode true
 RequestExecutionLevel user
 ManifestSupportedOS all
 Name "StatWisp"
-OutFile "..\target\dist\StatWisp-${AppVersion}-windows-x86_64-setup.exe"
+OutFile "..\target\dist\StatWisp-${AppVersion}-${Edition}-windows-x86_64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\StatWisp"
 SetCompressor /SOLID lzma
 SetCompressorDictSize 16
@@ -35,9 +35,11 @@ Function .onInit
     ${GetParameters} $1
     ${GetOptions} $1 "/UPDATE" $2
     ${Unless} ${Errors}
+        ReadRegStr $3 HKCU "${UninstallKey}" "Edition"
         GetFullPathName $2 "$INSTDIR"
         ${If} $PreviousDir == ""
         ${OrIf} $PreviousDir != $2
+        ${OrIf} $3 != "${Edition}"
         ${OrIf} ${FileExists} "$2\statwisp.portable"
             SetErrorLevel 3
             Abort
@@ -58,22 +60,27 @@ Section "StatWisp"
     ClearErrors
     SetOutPath "$INSTDIR"
     File "..\target\release\statwisp.exe"
+    File "..\target\release\statwisp-cli.exe"
+!if "${Edition}" == "full"
+    File "..\target\release\statwisp-rune.exe"
+    File "..\crates\statwisp-rune\RUNE-*"
+!else
+    Delete "$INSTDIR\statwisp-rune.exe"
+    Delete "$INSTDIR\RUNE-LICENSE"
+    Delete "$INSTDIR\RUNE-NOTICES.md"
+    Delete "$INSTDIR\RUNE-INTER-LICENSE.txt"
+!endif
     File "..\LICENSE"
     CreateShortcut "$SMPROGRAMS\StatWisp.lnk" "$INSTDIR\statwisp.exe"
     ${If} ${Errors}
         Abort "Could not install StatWisp. Close the running application and try again."
     ${EndIf}
 
-    ; An in-place upgrade keeps the original uninstaller for the same two files.
-    ReadRegStr $0 HKCU "${UninstallKey}" "Inno Setup: App Path"
-    ${If} $PreviousDir == ""
-    ${OrIf} $0 == ""
-    ${OrIfNot} ${FileExists} "$INSTDIR\unins000.exe"
-        ClearErrors
-        WriteUninstaller "$INSTDIR\Uninstall StatWisp.exe"
-        WriteRegStr HKCU "${UninstallKey}" "UninstallString" '"$INSTDIR\Uninstall StatWisp.exe"'
-        WriteRegStr HKCU "${UninstallKey}" "QuietUninstallString" '"$INSTDIR\Uninstall StatWisp.exe" /S'
-    ${EndIf}
+    ClearErrors
+    WriteUninstaller "$INSTDIR\Uninstall StatWisp.exe"
+    WriteRegStr HKCU "${UninstallKey}" "UninstallString" '"$INSTDIR\Uninstall StatWisp.exe"'
+    WriteRegStr HKCU "${UninstallKey}" "QuietUninstallString" '"$INSTDIR\Uninstall StatWisp.exe" /S'
+    WriteRegStr HKCU "${UninstallKey}" "Edition" "${Edition}"
     WriteRegStr HKCU "${UninstallKey}" "DisplayName" "StatWisp"
     WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "${AppVersion}"
     WriteRegStr HKCU "${UninstallKey}" "DisplayIcon" "$INSTDIR\statwisp.exe"
@@ -93,6 +100,11 @@ Section "Uninstall"
     ${If} ${Errors}
         Abort "Close StatWisp before uninstalling."
     ${EndIf}
+    Delete "$INSTDIR\statwisp-cli.exe"
+    Delete "$INSTDIR\statwisp-rune.exe"
+    Delete "$INSTDIR\RUNE-LICENSE"
+    Delete "$INSTDIR\RUNE-NOTICES.md"
+    Delete "$INSTDIR\RUNE-INTER-LICENSE.txt"
     Delete "$INSTDIR\LICENSE"
     Delete "$INSTDIR\Uninstall StatWisp.exe"
     Delete "$SMPROGRAMS\StatWisp.lnk"

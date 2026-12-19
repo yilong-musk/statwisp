@@ -1,6 +1,6 @@
 # Technology decisions
 
-The probe and desktop prototype share one measurement path. The desktop choices below are in use. They remain subject to the [native acceptance checks](platforms.md). The workspace [lockfile](../Cargo.lock) pins dependencies across all targets.
+CLI, Lite and Full share one measurement path. The desktop choices below are in use. They remain subject to the [native acceptance checks](platforms.md). The workspace [lockfile](../Cargo.lock) pins dependencies across all targets.
 
 ## Decisions at a glance
 
@@ -15,7 +15,9 @@ The probe and desktop prototype share one measurement path. The desktop choices 
 | Windows taskbar | Win32 child window, `winsafe` for geometry and positioning, `uiautomation` for button bounds | In use |
 | Session recovery | Standard file lock with a Windows named event or native filesystem events through `notify` elsewhere | In use |
 | Window placement | Disposable JSON state through `serde_json` | Where supported |
-| Overlay and settings editor | Shared Rust layout with GDI, AppKit and Cairo renderers | In use |
+| Overlay and context menu | Shared Rust layout with GDI, AppKit and Cairo renderers | In use |
+
+These choices apply to the resident desktop host. Full uses a [separate Rune client](../crates/statwisp-rune/README.md) and lockfile for the main window.
 
 All application logic, UI definitions and target-specific adapters are written in Rust. Window servers and system libraries provide the platform integration. This design does not require a bundled browser, JavaScript runtime or second application language. The workspace forbids unsafe blocks in first-party crates. Review any future need for a narrow native adapter before changing that lint.
 
@@ -63,7 +65,7 @@ The [Windows renderer](../crates/statwisp/src/desktop/gdi.rs) draws with GDI and
 
 On macOS each window and the menu bar strip keep their own AppKit drawing resources. They reuse fonts, palette colors and the last measured string in each text position. Size and scale changes invalidate the window image. While AppKit reports the monitor fully occluded, samples still update the menu bar. The monitor requests a redraw when it becomes visible again.
 
-The default `x11` feature enables X Shape input control and [window opacity](../crates/statwisp/src/desktop/x11.rs). Wayland stays enabled with `--no-default-features`. Its compositor controls placement and stacking.
+The default `x11` feature enables X Shape input control and [window opacity](../crates/statwisp/src/desktop/x11.rs). Wayland stays enabled with `--no-default-features --features desktop`. Its compositor controls placement and stacking.
 
 If creating the monitor fails, a working tray offers a retry. If no control surface remains, startup fails with a diagnostic.
 

@@ -1,6 +1,12 @@
 # StatWisp
 
-StatWisp is a desktop system monitor for macOS, Windows and Linux, built with Rust and native desktop windows. Keep live readings in a floating overlay, the macOS menu bar or the Windows taskbar.
+StatWisp is a Rust system monitor for macOS, Windows and Linux. Choose the edition that fits your workflow.
+
+| Edition | Included | Configuration |
+| --- | --- | --- |
+| CLI | Standalone `statwisp-cli` for snapshots, continuous output and JSON | [CLI commands](docs/usage.md#command-line) or TOML |
+| Lite | CLI, tray, floating overlay and platform status widgets | CLI or TOML, then **Reload file** |
+| Full | Lite plus a separate Rune window for live readings, metrics and settings | CLI, TOML or the main window |
 
 [Run from source](#run-from-source) · [Build a macOS app](#build-a-local-macos-app) · [User guide](docs/usage.md) · [Updates](docs/usage.md#update-statwisp) · [Configuration](docs/architecture.md#configuration-and-storage)
 
@@ -38,15 +44,20 @@ sudo apt install build-essential pkg-config libcairo2-dev libpango1.0-dev libx11
 
 ### Start the monitor
 
-Open a terminal in a graphical desktop session. If you are already in the repository root, skip the first two commands.
+Run the standalone CLI from the repository root without desktop dependencies.
 
 ```sh
-git clone https://github.com/yilong-musk/statwisp.git
-cd statwisp
-cargo run --locked
+cargo run --locked --no-default-features --features cli --bin statwisp-cli -- snapshot --json
 ```
 
-For a Wayland-only Linux build, use `cargo run --locked --no-default-features` to skip X11 and `libxkbcommon-x11-dev`.
+In a graphical desktop session, run Lite with `cargo run --locked`. For Full, quit any running desktop instance and build both executables in the same directory.
+
+```sh
+cargo build --release --locked --manifest-path crates/statwisp-rune/Cargo.toml --target-dir target
+cargo run --release --locked --features full --bin statwisp
+```
+
+For a Wayland-only Linux build, use `cargo run --locked --no-default-features --features desktop` to skip X11 and `libxkbcommon-x11-dev`.
 
 CPU usage and transfer rates appear after one full sampling interval. A reading that stays at `--` is unavailable. See [how to read the meters](docs/usage.md#read-the-meters) for units and driver requirements.
 
@@ -56,25 +67,25 @@ From the repository root on your Mac, run the [packaging script](packaging/macos
 
 ```sh
 ./packaging/macos.sh
-open target/dist/StatWisp.app
+open target/dist/full/StatWisp.app
 ```
 
-The script builds for the host architecture and writes `StatWisp.app`, a DMG and its SHA-256 checksum to `target/dist/`. The app uses an ad hoc signature for local testing. Public distribution still requires Developer ID signing and notarization.
+The script builds for the host architecture and writes the CLI tarball, Lite and Full DMGs, and their app bundles to `target/dist/`. Use `target/dist/lite/StatWisp.app` to run Lite. The app uses an ad hoc signature for local testing. Public distribution still requires Developer ID signing and notarization.
 
 ## Using StatWisp
 
-StatWisp opens a [live overview](docs/usage.md) with **Displayed metrics** and **Settings** in the sidebar. Close the window to keep monitoring in the background. Choose **Open StatWisp** from the status menu or the overlay’s right-click menu to bring it back. Choose **Quit** from either menu to stop the app. On macOS, **⌘,** opens Settings, **⌘W** closes the main window and **⌘Q** quits.
+Full opens a [live overview](docs/usage.md) with **Manage metrics** and **Settings**. Close the window to keep monitoring in the background. Choose **Open StatWisp** from the status menu or the overlay’s right-click menu to bring it back. Choose **Quit** from either menu to stop the app. Lite starts directly in the background. Use `statwisp --edition` to identify the desktop build.
 
 | Task | Action |
 | --- | --- |
 | Move the overlay | Drag its header. |
 | Show or hide the overlay | Right-click the overlay and turn off **Overlay**. Use the tray or menu bar to show it again. |
-| Choose and reorder readings | Open [Metrics…](docs/usage.md#choose-and-order-metrics). Changes save immediately. |
-| Change appearance or sampling | Open [Settings…](docs/usage.md#settings), adjust the skin, size, opacity, interval or network interfaces, then choose **Save**. |
+| Choose and reorder readings in Full | Open [Metrics…](docs/usage.md#choose-and-order-metrics). Changes save immediately. |
+| Change appearance or sampling in Full | Open [Settings…](docs/usage.md#settings), adjust the skin, size, opacity, interval or network interfaces, then choose **Save**. |
 | Pause or resume | Choose **Pause sampling** or **Resume sampling** from the menu. |
 | [Restore interaction](docs/usage.md#restore-the-overlay) | Launch StatWisp again in the same desktop session, even if click-through is enabled or the status item is hidden. |
 
-On first launch, StatWisp uses the [built-in defaults](config/statwisp.example.toml). Open Settings to see the active file path. The [configuration reference](docs/architecture.md#configuration-and-storage) lists file locations, keys and valid ranges.
+On first launch, StatWisp uses the [built-in defaults](config/statwisp.example.toml). Use `statwisp-cli config path` to see the default file path. The [configuration reference](docs/architecture.md#configuration-and-storage) lists file locations, keys and valid ranges.
 
 ### Check readings without a desktop session
 

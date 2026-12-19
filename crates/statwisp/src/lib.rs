@@ -174,6 +174,13 @@ impl Sampler {
         }
     }
 
+    pub fn sample_selected(&mut self, settings: &Settings) -> Snapshot {
+        self.sample_for(
+            settings,
+            Sources::for_metrics(&settings.draft().metrics, false),
+        )
+    }
+
     pub fn sample(&mut self, settings: &Settings) -> Snapshot {
         self.sample_for(settings, Sources::for_metrics(&Metric::ALL, false))
     }

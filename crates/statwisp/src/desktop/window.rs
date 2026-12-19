@@ -5,7 +5,7 @@ use super::{
 use std::{error::Error, rc::Rc};
 use winit::{
     dpi::{LogicalSize, PhysicalPosition},
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event::{ElementState, MouseButton, WindowEvent},
     event_loop::ActiveEventLoop,
     keyboard::{Key, NamedKey},
     window::{Window, WindowLevel},
@@ -32,7 +32,7 @@ impl Native {
     ) -> Result<Self, Box<dyn Error>> {
         let mut attrs = Window::default_attributes()
             .with_title(title)
-            .with_decorations(options.decorated)
+            .with_decorations(false)
             .with_resizable(false)
             .with_active(options.activate && !options.strip && !options.click_through)
             .with_window_level(if options.pin {
@@ -48,7 +48,7 @@ impl Native {
         {
             use winit::platform::windows::WindowAttributesExtWindows;
             attrs = attrs
-                .with_skip_taskbar(!options.decorated)
+                .with_skip_taskbar(true)
                 .with_drag_and_drop(false)
                 .with_visible(false);
         }
@@ -172,15 +172,6 @@ impl Native {
                 origin.x += self.cursor.x as i32;
                 origin.y += self.cursor.y as i32;
                 return Some(Command::Menu(origin));
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let y = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(pos) => pos.y as f32,
-                };
-                if y != 0. {
-                    return Some(Command::Scroll(if y > 0. { -1 } else { 1 }));
-                }
             }
             _ => {}
         }

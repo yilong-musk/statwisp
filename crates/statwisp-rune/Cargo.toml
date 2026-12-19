@@ -1,0 +1,30 @@
+[package]
+name = "statwisp-rune"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies.rune]
+git = "https://github.com/anomalyco/rune"
+rev = "8fba5ae961cb2eb6177e9027c61e83d9751e34ab"
+default-features = false
+features = [
+    "accessibility", "embedded-sans", "macos-standard-menus", "metal-backend",
+    "partial-damage", "retained-paint", "wayland-csd-title", "x11",
+]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 2
+strip = "symbols"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"

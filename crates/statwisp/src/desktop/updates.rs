@@ -180,6 +180,7 @@ impl Desktop {
     }
 
     pub(super) fn update_action(&mut self, action: Action) {
+        let dirty = self.dirty();
         let u = &mut self.updates;
         if u.installing() {
             return;
@@ -216,7 +217,7 @@ impl Desktop {
             Action::Retry if matches!(u.state, State::Failed(_) | State::Current) => {
                 u.check(&self.proxy)
             }
-            Action::Install if matches!(u.state, State::Available(_)) && !self.editor.dirty => {
+            Action::Install if matches!(u.state, State::Available(_)) && !dirty => {
                 let State::Available(update) =
                     std::mem::replace(&mut u.state, State::Downloading(0))
                 else {
@@ -247,6 +248,7 @@ impl Desktop {
     }
 
     pub(super) fn update_message(&mut self, el: &ActiveEventLoop, message: Message) {
+        let dirty = self.dirty();
         let u = &mut self.updates;
         if u.cancel.load(Ordering::Acquire) {
             if !matches!(message, Message::Progress(_)) {
@@ -283,7 +285,7 @@ impl Desktop {
             Message::Checked(Err(e)) => failed(e, labels.check_failed),
             Message::Progress(n) => State::Downloading(n),
             Message::Downloaded(Err(e)) => failed(e, labels.download_failed),
-            Message::Downloaded(Ok(_)) if self.editor.dirty => State::Failed(labels.unsaved),
+            Message::Downloaded(Ok(_)) if dirty => State::Failed(labels.unsaved),
             Message::Downloaded(Ok(download)) => {
                 u.start(&self.proxy, move |_, _| {
                     Message::Installed(download.install())

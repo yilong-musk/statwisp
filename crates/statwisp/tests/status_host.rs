@@ -181,8 +181,11 @@ fn status_host_recovery() -> Result<()> {
                 .map_err(|e| format!("Initial status registration failed: {e}"))?;
             let menu = Proxy::new(&bus, name, "/MenuBar", "com.canonical.dbusmenu").await?;
             item(&menu, "Show overlay").await?;
+            item(&menu, "Reload file").await?;
+            #[cfg(feature = "full")]
             item(&menu, "Open StatWisp").await?;
             item(&menu, "Check for updates").await?;
+            #[cfg(feature = "full")]
             item(&menu, "Metrics").await?;
             click(&menu, "Pause sampling").await?;
             item(&menu, "Resume sampling").await?;

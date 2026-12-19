@@ -9,7 +9,10 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
-use super::{Command, Event, Proxy, Section};
+use super::{Command, Event, Proxy};
+
+#[cfg(feature = "full")]
+use super::Section;
 
 pub(super) fn install_handlers(proxy: &Proxy) {
     let target = std::sync::Arc::downgrade(proxy);
@@ -20,10 +23,13 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             "compact" => Command::ToggleCompact,
             "restore" => Command::Restore,
             "pause" => Command::TogglePause,
+            "reload" => Command::Reload,
+            #[cfg(feature = "full")]
             "main" => Command::Open(Section::Overview),
-            #[cfg(target_os = "macos")]
-            "close_main" => Command::CloseMain,
+
+            #[cfg(feature = "full")]
             "metrics" => Command::Open(Section::Metrics),
+            #[cfg(feature = "full")]
             "settings" => Command::Open(Section::Settings),
             "updates" => Command::CheckUpdates,
             "quit" => Command::Quit,
@@ -58,13 +64,17 @@ pub(super) fn install_handlers(proxy: &Proxy) {
 
 pub(super) struct Tray {
     native: TrayIcon,
+    #[cfg(feature = "full")]
     main: MenuItem,
     overlay: MenuItem,
     pause: MenuItem,
     restore: MenuItem,
+    #[cfg(feature = "full")]
     settings: MenuItem,
+    reload: MenuItem,
     updates: MenuItem,
     quit: MenuItem,
+    #[cfg(feature = "full")]
     metrics: MenuItem,
     #[cfg(target_os = "macos")]
     menu_bar: menu_bar::MenuBar,
@@ -77,6 +87,7 @@ pub(super) struct Tray {
 
 impl Tray {
     pub fn new(labels: &Labels) -> Result<Self, Box<dyn Error>> {
+        #[cfg(feature = "full")]
         let main = MenuItem::with_id("main", labels.open_main, true, None);
         let overlay = MenuItem::with_id("overlay", labels.show_overlay, true, None);
         let pause = MenuItem::with_id("pause", labels.pause, true, None);
@@ -84,20 +95,28 @@ impl Tray {
         let compact =
             tray_icon::menu::CheckMenuItem::with_id("compact", labels.compact, true, false, None);
         let restore = MenuItem::with_id("restore", labels.restore, true, None);
+        #[cfg(feature = "full")]
         let settings = MenuItem::with_id("settings", labels.open_settings, true, None);
+        let reload = MenuItem::with_id("reload", labels.reload, true, None);
         let updates = MenuItem::with_id("updates", labels.check_updates, true, None);
         let quit = MenuItem::with_id("quit", labels.quit, true, None);
+        #[cfg(feature = "full")]
         let metrics = MenuItem::with_id("metrics", labels.open_metrics, true, None);
         let menu = Menu::with_items(&[
+            #[cfg(feature = "full")]
             &main,
+            #[cfg(feature = "full")]
             &PredefinedMenuItem::separator(),
             &overlay,
             #[cfg(target_os = "macos")]
             &compact,
             &restore,
             &pause,
+            #[cfg(feature = "full")]
             &metrics,
+            #[cfg(feature = "full")]
             &settings,
+            &reload,
             &updates,
             &PredefinedMenuItem::separator(),
             &quit,
@@ -112,13 +131,17 @@ impl Tray {
             .build()?;
         Ok(Self {
             native,
+            #[cfg(feature = "full")]
             main,
             overlay,
             pause,
             restore,
+            #[cfg(feature = "full")]
             settings,
+            reload,
             updates,
             quit,
+            #[cfg(feature = "full")]
             metrics,
             #[cfg(target_os = "macos")]
             menu_bar: menu_bar::MenuBar::default(),
@@ -131,11 +154,15 @@ impl Tray {
     }
 
     pub fn set_language(&self, labels: &Labels) {
+        #[cfg(feature = "full")]
         self.main.set_text(labels.open_main);
         self.restore.set_text(labels.restore);
+        #[cfg(feature = "full")]
         self.settings.set_text(labels.open_settings);
+        self.reload.set_text(labels.reload);
         self.updates.set_text(labels.check_updates);
         self.quit.set_text(labels.quit);
+        #[cfg(feature = "full")]
         self.metrics.set_text(labels.open_metrics);
         #[cfg(target_os = "macos")]
         self.compact.set_text(labels.compact);
@@ -250,11 +277,13 @@ pub(super) fn app_menu(labels: &Labels) -> Result<Menu, Box<dyn Error>> {
         "StatWisp",
         true,
         &[
+            #[cfg(feature = "full")]
             &MenuItem::with_id("main", labels.open_main, true, None),
-            &MenuItem::with_id("close_main", labels.close_main, true, shortcut(Code::KeyW)),
             &MenuItem::with_id("updates", labels.check_updates, true, None),
             &MenuItem::with_id("restore", labels.restore_app, true, None),
+            #[cfg(feature = "full")]
             &MenuItem::with_id("metrics", labels.open_metrics, true, None),
+            #[cfg(feature = "full")]
             &MenuItem::with_id(
                 "settings",
                 labels.open_settings,

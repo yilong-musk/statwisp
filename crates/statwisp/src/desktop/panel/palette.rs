@@ -3,7 +3,6 @@ use statwisp::settings::Skin;
 #[derive(Clone)]
 pub(in crate::desktop) struct Palette {
     pub background: u32,
-    pub surface: u32,
     pub border: u32,
     pub text: u32,
     pub muted: u32,
@@ -64,7 +63,6 @@ impl Palette {
 
 const CLASSIC: Palette = Palette {
     background: 0x0f1826,
-    surface: 0x192637,
     border: 0x344559,
     text: 0xf3f8ff,
     muted: 0xb1c1d5,
@@ -80,7 +78,6 @@ const CLASSIC: Palette = Palette {
 
 const GRAPHITE: Palette = Palette {
     background: 0x17191c,
-    surface: 0x222529,
     border: 0x373b40,
     text: 0xcaced2,
     muted: 0xa5aab0,

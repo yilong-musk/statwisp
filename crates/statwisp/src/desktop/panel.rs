@@ -1,15 +1,9 @@
-mod dashboard;
-mod editor;
 mod menu;
-mod metrics;
 mod palette;
 mod updates;
 
 use super::Command;
-pub(super) use dashboard::{MAIN_SIZE, Section};
-pub(super) use editor::{Edit, Editor};
 pub(super) use menu::Menu;
-pub(super) use metrics::MetricEdit;
 pub(super) use palette::Palette;
 use statwisp::{
     i18n::Labels,
