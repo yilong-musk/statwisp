@@ -5,8 +5,8 @@ use super::{
 use block2::RcBlock;
 use objc2::{MainThreadMarker, Message, rc::Retained, runtime::Bool};
 use objc2_app_kit::{
-    NSApplication, NSAttributedStringNSStringDrawing, NSBezierPath, NSColor, NSFont, NSImage,
-    NSTextFieldCell, NSWindow, NSWindowCollectionBehavior as Behavior,
+    NSApplication, NSApplicationActivationPolicy, NSAttributedStringNSStringDrawing, NSBezierPath,
+    NSColor, NSFont, NSImage, NSTextFieldCell, NSWindow, NSWindowCollectionBehavior as Behavior,
 };
 use objc2_foundation::{NSAttributedString, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -15,6 +15,20 @@ use std::{cell::RefCell, collections::HashMap, error::Error, rc::Rc};
 use winit::window::Window;
 
 const FONT_WEIGHT: f64 = 0.23;
+
+pub(super) fn set_dock_visible(visible: bool) {
+    let policy = if visible {
+        NSApplicationActivationPolicy::Regular
+    } else {
+        NSApplicationActivationPolicy::Accessory
+    };
+    if let Some(main) = MainThreadMarker::new() {
+        let app = NSApplication::sharedApplication(main);
+        if app.activationPolicy() != policy && !app.setActivationPolicy(policy) {
+            eprintln!("Cannot change Dock visibility");
+        }
+    }
+}
 
 pub(super) struct Renderer {
     native: Retained<NSWindow>,
@@ -58,8 +72,9 @@ impl Renderer {
 
     pub fn draw(&mut self, window: &Window, paint: Vec<Paint>) -> Result<(), Box<dyn Error>> {
         let scale = window.scale_factor();
-        let size = window.inner_size().to_logical::<f64>(scale);
-        let size = NSSize::new(size.width, size.height);
+        // AppKit tiles the window background from the top of the title bar.
+        let size = self.native.frame().size;
+        let top = size.height - window.inner_size().to_logical::<f64>(scale).height;
         if self.size == size && self.scale == scale && self.frame.as_ref() == paint {
             return Ok(());
         }
@@ -71,12 +86,18 @@ impl Renderer {
             for op in paint.iter() {
                 match op {
                     Paint::Fill(Rect(x, y, w, h), rgb) => {
-                        canvas.fill((*x).into(), (*y).into(), (*w).into(), (*h).into(), *rgb);
+                        canvas.fill(
+                            (*x).into(),
+                            top + f64::from(*y),
+                            (*w).into(),
+                            (*h).into(),
+                            *rgb,
+                        );
                     }
                     Paint::Text(Rect(x, y, w, h), text, size, rgb, align) => {
                         let width = f64::from(*w);
                         let x = f64::from(*x) + align.offset(width);
-                        let y = f64::from(*y) + f64::from(*h) / 2.;
+                        let y = top + f64::from(*y) + f64::from(*h) / 2.;
                         canvas.text(
                             text,
                             NSPoint::new(x, y),

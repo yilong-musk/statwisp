@@ -45,18 +45,25 @@ async fn item(menu: &Proxy<'_>, prefix: &str) -> Result<i32> {
     let start = Instant::now();
     loop {
         let items: Vec<(i32, HashMap<String, OwnedValue>)> = menu
-            .call("GetGroupProperties", &(Vec::<i32>::new(), vec!["label"]))
+            .call(
+                "GetGroupProperties",
+                &(Vec::<i32>::new(), vec!["label", "enabled"]),
+            )
             .await?;
         let labels: Vec<_> = items
             .into_iter()
             .filter_map(|(id, mut fields)| {
-                Some((id, String::try_from(fields.remove("label")?).ok()?))
+                let label = String::try_from(fields.remove("label")?).ok()?;
+                if let Some(enabled) = fields.remove("enabled") {
+                    assert!(
+                        bool::try_from(enabled).expect("boolean enabled property"),
+                        "Disabled menu row: {label}"
+                    );
+                }
+                Some((id, label))
             })
             .collect();
-        if let Some((id, _)) = labels
-            .iter()
-            .find(|(_, text)| text.starts_with(prefix) && !text.contains("--"))
-        {
+        if let Some((id, _)) = labels.iter().find(|(_, text)| text.starts_with(prefix)) {
             return Ok(*id);
         }
         if start.elapsed() >= TIMEOUT {
@@ -89,7 +96,7 @@ fn wait_for_overlay(click_through: bool) -> Result<()> {
             else {
                 continue;
             };
-            if name.value == b"StatWisp"
+            if name.value == b"StatWisp Overlay"
                 && let Ok(shape) = x.shape_get_rectangles(window, SK::INPUT)?.reply()
                 && shape.rectangles.is_empty() == click_through
             {
@@ -174,18 +181,16 @@ fn status_host_recovery() -> Result<()> {
                 .map_err(|e| format!("Initial status registration failed: {e}"))?;
             let menu = Proxy::new(&bus, name, "/MenuBar", "com.canonical.dbusmenu").await?;
             item(&menu, "Show overlay").await?;
+            item(&menu, "Open StatWisp").await?;
             item(&menu, "Check for updates").await?;
-            item(&menu, "CPU ").await?;
-            item(&menu, "Down ").await?;
+            item(&menu, "Metrics").await?;
             click(&menu, "Pause sampling").await?;
-            item(&menu, "Paused").await?;
+            item(&menu, "Resume sampling").await?;
             relaunch()?;
             item(&menu, "Hide overlay").await?;
             wait_for_overlay(false)?;
-            item(&menu, "Paused").await?;
             click(&menu, "Resume sampling").await?;
-            item(&menu, "CPU ").await?;
-            item(&menu, "Down ").await?;
+            item(&menu, "Pause sampling").await?;
             show_click_through(&menu).await?;
             click(&menu, "Restore interaction").await?;
             wait_for_overlay(false)?;

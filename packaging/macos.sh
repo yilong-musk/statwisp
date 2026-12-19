@@ -53,6 +53,7 @@ plutil -insert CFBundlePackageType -string APPL "$plist"
 plutil -insert CFBundleShortVersionString -string "${version%%-*}" "$plist"
 plutil -insert CFBundleVersion -string "$build" "$plist"
 plutil -insert LSApplicationCategoryType -string public.app-category.utilities "$plist"
+plutil -insert LSUIElement -bool true "$plist"
 plutil -insert NSHighResolutionCapable -bool true "$plist"
 plutil -lint "$plist"
 

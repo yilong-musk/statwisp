@@ -48,6 +48,16 @@ impl Placement {
         let scale = display.scale_factor();
         let area = display.size();
         let size = size.to_physical::<u32>(scale);
+        if self.saved.is_none() {
+            // Keep a new pinned overlay clear of the main window.
+            let margin = (20. * scale).round() as u32;
+            let x = area.width.saturating_sub(size.width + margin);
+            let y = area.height.saturating_sub(size.height).min(3 * margin);
+            return Some(PhysicalPosition::new(
+                origin.x + x as i32,
+                origin.y + y as i32,
+            ));
+        }
         let offset = |available: u32, needed: u32, value: Option<f32>| {
             let limit = available.saturating_sub(needed) as i32;
             value.filter(|x| x.is_finite()).map_or(limit / 2, |x| {

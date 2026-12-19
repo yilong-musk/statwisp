@@ -169,6 +169,19 @@ impl Metric {
         }
     }
 
+    pub fn long_name(self) -> &'static str {
+        match self {
+            Metric::Read => "Disk read",
+            Metric::Write => "Disk write",
+            Metric::DiskActivity => "Disk activity",
+            Metric::CpuFreq => "CPU frequency",
+            Metric::CpuPower => "CPU power",
+            Metric::GpuFreq => "GPU frequency",
+            Metric::GpuPower => "GPU power",
+            _ => self.label(),
+        }
+    }
+
     pub fn is_network(self) -> bool {
         matches!(self, Self::Download | Self::Upload)
     }
