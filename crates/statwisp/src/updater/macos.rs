@@ -37,6 +37,12 @@ pub(super) fn install(download: Download, exe: &Path) -> io::Result<Restart> {
     run(command("/usr/bin/codesign")
         .args(["--verify", "--strict"])
         .arg(&new))?;
-    probe(&new.join("Contents/MacOS/StatWisp"), &download.version)?;
-    replace::swap(stage, app, &new, exe)
+    let bin = new.join("Contents/MacOS");
+    if !bin.join("statwisp-cli").is_file()
+        || bin.join("statwisp-rune").is_file() != cfg!(feature = "full")
+    {
+        return Err(io::Error::other("Incomplete application bundle"));
+    }
+    probe(&bin.join("StatWisp"), &download.version)?;
+    replace::swap(stage, &[(app, &new)], exe)
 }

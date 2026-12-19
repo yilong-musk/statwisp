@@ -1,4 +1,6 @@
-use super::{Command, Frame, Palette, Rect, Section};
+use super::{Command, Frame, Palette, Rect};
+#[cfg(feature = "full")]
+use crate::desktop::Section;
 use crate::desktop::{Desktop, Surface};
 
 pub(in crate::desktop) struct Menu {
@@ -42,9 +44,13 @@ impl Menu {
             Command::TogglePause,
             None,
         ));
-        items.push((labels.open_main, Command::Open(Section::Overview), None));
-        items.push((labels.open_metrics, Command::Open(Section::Metrics), None));
-        items.push((labels.open_settings, Command::Open(Section::Settings), None));
+        #[cfg(feature = "full")]
+        {
+            items.push((labels.open_main, Command::Open(Section::Overview), None));
+            items.push((labels.open_metrics, Command::Open(Section::Metrics), None));
+            items.push((labels.open_settings, Command::Open(Section::Settings), None));
+        }
+        items.push((labels.reload, Command::Reload, None));
         items.push((labels.check_updates, Command::CheckUpdates, None));
         items.push((labels.quit, Command::Quit, None));
         Self {

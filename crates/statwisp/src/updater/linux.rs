@@ -72,17 +72,34 @@ pub(super) fn install(download: Download, exe: &Path) -> io::Result<Restart> {
         });
     }
     let stage = replace::stage(exe)?;
-    let new = stage.path().join("statwisp");
-    let member = format!(
-        "StatWisp-{}-linux-x86_64/usr/bin/statwisp",
-        download.version
-    );
-    run(command("/usr/bin/tar")
-        .arg("-xOzf")
-        .arg(path)
-        .arg(member)
-        .stdout(fs::File::create_new(&new)?))?;
-    fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
-    probe(&new, &download.version)?;
-    replace::swap(stage, exe, &new, exe)
+    let mut files = Vec::new();
+    for name in [
+        "statwisp-cli",
+        #[cfg(feature = "full")]
+        "statwisp-rune",
+        "statwisp",
+    ] {
+        let new = stage.path().join(name);
+        let member = format!(
+            "StatWisp-{}-{}-linux-x86_64/usr/bin/{name}",
+            download.version,
+            super::EDITION
+        );
+        run(command("/usr/bin/tar")
+            .arg("-xOzf")
+            .arg(&path)
+            .arg(member)
+            .stdout(fs::File::create_new(&new)?))?;
+        if new.metadata()?.len() == 0 {
+            return Err(io::Error::other("Empty update component"));
+        }
+        fs::set_permissions(&new, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+        files.push((exe.with_file_name(name), new));
+    }
+    probe(&stage.path().join("statwisp"), &download.version)?;
+    let targets = files
+        .iter()
+        .map(|(target, new)| (target.as_path(), new.as_path()))
+        .collect::<Vec<_>>();
+    replace::swap(stage, &targets, exe)
 }

@@ -14,6 +14,8 @@ Remove personal paths, interface names and unrelated desktop content from screen
 | Sampling and diagnostics | [Sampler](crates/statwisp/src/lib.rs), [GPU provider](crates/statwisp/src/gpu.rs) and [probe](crates/statwisp/examples/probe.rs) |
 | Scheduling and presentation | [Worker](crates/statwisp/src/runtime.rs) and [shared view](crates/statwisp/src/view.rs) |
 | Configuration | [Parser and writer](crates/statwisp/src/settings.rs) and [embedded defaults](config/statwisp.example.toml) |
+| Standalone CLI | [Commands](crates/statwisp/src/cli.rs) |
+| Full window | [Rune client](crates/statwisp-rune/README.md) and [host controller](crates/statwisp/src/desktop/rune.rs) |
 | Desktop | [Event loop](crates/statwisp/src/desktop/mod.rs), [panel](crates/statwisp/src/desktop/panel.rs), [tray](crates/statwisp/src/desktop/tray.rs) and [Windows taskbar](crates/statwisp/src/desktop/taskbar.rs) |
 
 Read the [project rules](AGENTS.md) and [architecture](docs/architecture.md) before editing. Keep code and general documentation in English. Prefer type constraints and lint checks for invariants that can be enforced at compile time.
@@ -25,13 +27,17 @@ Install the [build prerequisites](README.md#prerequisites) and run these checks 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo clippy --locked --no-default-features --features cli --all-targets -- -D warnings
+cargo clippy --locked --features full --all-targets -- -D warnings
+cargo fmt --manifest-path crates/statwisp-rune/Cargo.toml -- --check
+cargo clippy --locked --manifest-path crates/statwisp-rune/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
 For changes to the Linux desktop, also check the Wayland-only build.
 
 ```sh
-cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
+cargo clippy --locked --workspace --all-targets --no-default-features --features desktop -- -D warnings
 ```
 
 The [X11 status host test](docs/delivery.md#linux-status-host-test) runs separately in a private Xvfb and D-Bus session. For UI changes, exercise the relevant [native desktop checks](docs/platforms.md#platform-evidence). Use a [local configuration copy](docs/usage.md#settings) when testing saves.

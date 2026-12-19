@@ -2,7 +2,7 @@ use serde::Deserialize;
 
 include!(concat!(env!("OUT_DIR"), "/labels.rs"));
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 pub enum Language {
     #[default]
     #[serde(rename = "en")]

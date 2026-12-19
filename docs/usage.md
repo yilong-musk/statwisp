@@ -2,9 +2,31 @@
 
 [Build and run StatWisp](../README.md#run-from-source) before following this guide. Run `statwisp --version` or `statwisp -V` to print the version without opening the desktop app.
 
-The main window opens on **Overview** at launch. It shows the same readings in the same order as the overlay. Use the sidebar to pause sampling, edit **Displayed metrics** or open **Settings**. The switches on Overview save immediately.
+## Command line
 
-<img src="images/main-window.png" width="840" alt="StatWisp overview with live readings and overlay and menu bar switches">
+All editions include `statwisp-cli`. Run it from the extracted directory or add that directory to your PATH. The desktop packages place the CLI beside the host executable. On macOS the installed path is `/Applications/StatWisp.app/Contents/MacOS/statwisp-cli`.
+
+```sh
+statwisp-cli snapshot
+statwisp-cli watch --json
+statwisp-cli config path
+statwisp-cli config show
+statwisp-cli config set sampling.interval_ms 1500
+statwisp-cli config set metrics '["download", "upload", "cpu", "ram"]'
+statwisp-cli config set overlay.visible false
+statwisp-cli config set language '"en"'
+statwisp-cli config check
+```
+
+A snapshot waits one interval for rate counters. Watch prints one line per interval until interrupted. JSON uses numeric fields with units in their names and null for unavailable or unsampled values. The CLI runs its own sampler, even when desktop sampling is paused.
+
+The examples use shell quoting for TOML values. Use `--config PATH` before the command to choose another file. **config show** prints the effective settings, **config check** validates an existing file and **config set** validates and writes a change, creating the file if needed. See the [configuration reference](architecture.md#configuration-and-storage) for all keys. In a running desktop session, choose **Reload file** to apply CLI changes. This also replaces unsaved changes in Full.
+
+## Desktop editions
+
+Lite starts the status item and any enabled widgets. It has no main window. In Full, a separate Rune window opens on **Overview**. It shows the same readings in the same order as the overlay. Use **Pause sampling**, **Manage metrics** or **Settings**. Use the arrow buttons to page through lists and **‹ StatWisp** to return to the overview.
+
+<img src="images/main-window.png" width="720" alt="StatWisp Full overview with live readings and controls">
 
 Close the main window to keep the status item and any visible overlay running. Choose **Open StatWisp** from either menu to return to Overview. **Metrics…** and **Settings…** open the corresponding page in the same window. **Quit** in either menu stops the entire app.
 
@@ -18,7 +40,7 @@ The second switch controls the readings independently of the overlay. On macOS, 
 
 ## Update StatWisp
 
-In **Settings**, choose **Check for updates…**. You can also use the status menu or right-click the overlay. Manual checks work even when daily checks are off and leave unsaved settings intact.
+In either desktop edition, choose **Check for updates…** from the status menu or right-click the overlay. Updates preserve your edition. Update the standalone CLI manually. Manual checks work even when daily checks are off and leave unsaved settings intact.
 
 **View release** opens the release notes on GitHub. Save or discard pending settings before choosing **Update and restart**. You can cancel a download until installation begins. If verification or installation fails, choose **Retry** or use **GitHub Releases** to download a package manually.
 
@@ -51,9 +73,9 @@ On Windows, network rates update at the sampling interval. StatWisp checks for a
 
 ## Choose and order metrics
 
-Choose **Manage metrics** on Overview or **Displayed metrics** in the sidebar. You can also choose **Metrics…** from the overlay, tray, macOS menu bar or Windows taskbar widget. Use **↑** and **↓** to move a reading. **Remove** moves it to the available list and **+ Add** appends it to the visible list. Keep at least one reading. **Reset defaults** restores download, upload, CPU, RAM, GPU and disk activity. Windows and Linux also restore VRAM. On Apple silicon, use **+ Add** beside **Shared** to include it. Existing saved lists keep their order until edited or reset.
+In Full, choose **Manage metrics** on Overview. You can also choose **Metrics…** from the overlay, tray, macOS menu bar or Windows taskbar widget. Use **↑** and **↓** to move a reading. **Remove** moves it to the available list and **+ Add** appends it to the visible list. Keep at least one reading. **Reset defaults** restores download, upload, CPU, RAM, GPU and disk activity. Windows and Linux also restore VRAM. On Apple silicon, use **+ Add** beside **Shared** to include it. Existing saved lists keep their order until edited or reset.
 
-<img src="images/displayed-metrics.png" width="840" alt="Displayed metrics with controls to reorder, remove and add readings">
+<img src="images/displayed-metrics.png" width="720" alt="Displayed metrics with controls to reorder, remove and add readings">
 
 Changes save immediately and resize the overlay, Windows taskbar widget and macOS menu bar readings while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The native status menu contains only actions. Hover over the icon or readings for a summary where the desktop supports tooltips. Removing a metric stops sampling its source once the remaining metrics, tray icon and tooltip no longer need it. When added back, CPU and transfer rates need one full interval to appear.
 
@@ -71,7 +93,7 @@ Choosing **Compact menu bar** from the menu bar item has the same effect as turn
 
 StatWisp keeps the same layout across displays. If the menu bar runs out of space, macOS may hide the readings. If the item is hidden, [restore the overlay](#restore-the-overlay), then right-click it and choose **Metrics…** to select fewer readings or turn off **Menu bar widget** to use the CPU icon.
 
-Press **⌘,** while StatWisp is active or use **Settings…** in the menu bar. The following options default to off. Choose **Save** to apply them to the monitor.
+In Full, use **Settings…** in the menu bar. The following options default to off. Choose **Save** to apply them to the monitor.
 
 - **Compact menu bar** sets the same CPU icon preference when you save the draft.
 - **Show overlay on all Spaces** keeps the monitor visible across regular desktops. Settings stays on one desktop. Full-screen apps can cover the monitor.
@@ -85,7 +107,7 @@ Press **⌘Q** to quit.
 
 The default layout uses 183 logical pixels of taskbar width. Download and upload speeds sit beside five vertical meters for CPU, RAM, GPU, VRAM and disk activity. For network and disk rates, `K` means KiB/s, `M` means MiB/s and `G` means GiB/s. VRAM shows used and total GiB, for example `0.9/2G`. The overlay retains the full units and precision.
 
-Right-click the overlay, taskbar readings or tray icon to switch **Overlay** and **Taskbar widget** on or off independently. Each switch saves its setting immediately. With both off, right-click the tray icon to bring either one back. The same menu also offers **Pause sampling** or **Resume sampling**, **Settings…** and **Quit**.
+Right-click the overlay, taskbar readings or tray icon to switch **Overlay** and **Taskbar widget** on or off independently. Each switch saves its setting immediately. With both off, right-click the tray icon to bring either one back. The same menu offers **Pause sampling** or **Resume sampling**, **Reload file** and **Quit**. Full also includes **Settings…**.
 
 Left-clicking the taskbar readings has no effect. Left-click the tray icon for the native menu, including **Restore interaction** and **Metrics…**.
 
@@ -95,22 +117,22 @@ The readings occupy free space immediately left of the notification area on the 
 
 ## Settings
 
-Open **Settings…** to see the active configuration path. The desktop uses the [per-user configuration](architecture.md#configuration-and-storage) by default. If that file is missing, the app starts with built-in defaults.
+In Full, open **Settings…** to see the active configuration path. The desktop uses the [per-user configuration](architecture.md#configuration-and-storage) by default. If that file is missing, the app starts with built-in defaults.
 
 Choose **Language** to preview English, Simplified Chinese or Traditional Chinese in Settings. Select **Save** to update menus, settings and editor controls immediately, or **Discard** to keep the previous language. Metric names, readings, units and sampling status stay in English in every language. English is the default regardless of the system language. In TOML, set `language` above the first section to `"en"`, `"zh-CN"` or `"zh-TW"`. Existing files without this key use English.
 
 Chinese text requires a system font with Chinese glyphs. On Ubuntu, install `fonts-noto-cjk` if characters appear as boxes.
 
-To try different settings, quit StatWisp and copy [the example](../config/statwisp.example.toml) to `config/statwisp.local.toml`. Git ignores this copy. Run the following command from the workspace root.
+To try different settings, build the [Rune client](../README.md#start-the-monitor), quit StatWisp and copy [the example](../config/statwisp.example.toml) to `config/statwisp.local.toml`. Git ignores this copy. Run the following command from the workspace root.
 
 ```sh
-cargo run --locked -- config/statwisp.local.toml
+cargo run --release --locked --features full --bin statwisp -- config/statwisp.local.toml
 ```
 
 The desktop saves changes to the file you pass in. Keep the original example unchanged because it also supplies the defaults for new builds.
 
 - Choose **Overlay size** in Settings. With the default metrics, **Small**, **Medium** and **Large** measure 186 × 100, 214 × 116 and 242 × 136 logical pixels on macOS. On Windows and Linux they measure 209 × 100, 253 × 116 and 297 × 136. The app uses Medium when no size is saved. Select **Save** to apply the new size. Width adjusts to the selected metrics.
-- Choose a **Skin** to preview its colors in Settings. **Classic** is the default with colored meters. **Graphite** uses muted gray tones across the monitor, context menu and settings. Select **Save** to apply the skin.
+- Choose a **Skin** for the widgets. **Classic** is the default with colored meters. **Graphite** uses muted gray tones across the monitor and context menu. Select **Save** to apply the skin.
 - Overlay opacity defaults to 80% and adjusts in five percentage points. Windows and macOS apply opacity to the whole monitor. X11 needs a compositor that supports window opacity. Wayland uses an opaque surface. Existing files keep their saved opacity. Sampling intervals adjust in 500 ms steps. Select one or more network interfaces, or choose **All** to clear the filter. The editor includes configured interfaces even when disconnected.
 - On macOS and Linux, **Show overlay at startup** in Settings controls whether the overlay opens on the next launch. On Windows, use the **Overlay** switch in the taskbar or tray context menu. **Always on top** requests pinning where supported. Wayland controls stacking.
 - **Save** writes and applies the draft. Switching pages or closing the window keeps unsaved changes in memory until you quit. **Discard** restores the active settings. **Reload file** replaces the draft and active settings with a valid external edit. Exact intervals and opacity values can also be set in TOML.

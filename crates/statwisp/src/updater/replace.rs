@@ -12,16 +12,19 @@ pub struct Restart {
 
 pub(super) struct Backup {
     dir: TempDir,
-    target: PathBuf,
+    targets: Vec<PathBuf>,
 }
 
 impl Backup {
     fn restore(self) -> io::Result<()> {
         let dir = self.dir.keep();
-        if self.target.exists() {
-            fs::rename(&self.target, dir.join("failed"))?;
+        for (index, target) in self.targets.iter().enumerate().rev() {
+            #[cfg(target_os = "macos")]
+            if target.exists() {
+                fs::rename(target, dir.join("failed"))?;
+            }
+            fs::rename(dir.join(format!("previous-{index}")), target)?;
         }
-        fs::rename(dir.join("previous"), &self.target)?;
         fs::remove_dir_all(dir)
     }
 }
@@ -38,20 +41,25 @@ pub(super) fn stage(target: &Path) -> io::Result<TempDir> {
         )
 }
 
-pub(super) fn swap(dir: TempDir, target: &Path, new: &Path, exe: &Path) -> io::Result<Restart> {
-    let backup = Backup {
+pub(super) fn swap(dir: TempDir, files: &[(&Path, &Path)], exe: &Path) -> io::Result<Restart> {
+    let mut backup = Backup {
         dir,
-        target: target.into(),
+        targets: Vec::new(),
     };
-    let previous = backup.dir.path().join("previous");
-    #[cfg(target_os = "linux")]
-    {
-        fs::hard_link(target, previous)?;
-        fs::rename(new, target)?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        fs::rename(target, previous)?;
+    for &(target, new) in files {
+        let previous = backup
+            .dir
+            .path()
+            .join(format!("previous-{}", backup.targets.len()));
+        #[cfg(target_os = "linux")]
+        let result = fs::hard_link(target, previous);
+        #[cfg(target_os = "macos")]
+        let result = fs::rename(target, previous);
+        if let Err(error) = result {
+            backup.restore()?;
+            return Err(error);
+        }
+        backup.targets.push(target.into());
         if let Err(error) = fs::rename(new, target) {
             backup.restore()?;
             return Err(error);

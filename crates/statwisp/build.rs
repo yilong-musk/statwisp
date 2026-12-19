@@ -1,7 +1,9 @@
+#[cfg(feature = "desktop")]
 use embed_manifest::{embed_manifest, new_manifest};
 
 fn main() {
     build_labels();
+    #[cfg(feature = "desktop")]
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         // Layered child windows require a Windows 8 or newer compatibility declaration.
         embed_manifest(new_manifest("StatWisp")).expect("Cannot embed the application manifest");

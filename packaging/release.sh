@@ -23,9 +23,16 @@ fi
 
 tag="v$version"
 prefix="StatWisp-$version"
-linux=("$prefix-linux-x86_64.deb" "$prefix-linux-x86_64.tar.gz")
-macos=("$prefix-macos-arm64.dmg")
-windows=("$prefix-windows-x86_64-setup.exe" "$prefix-windows-x86_64.zip")
+linux=()
+macos=("$prefix-cli-macos-arm64.tar.gz")
+windows=("$prefix-cli-windows-x86_64.zip")
+for edition in cli lite full; do
+    linux+=("$prefix-$edition-linux-x86_64.deb" "$prefix-$edition-linux-x86_64.tar.gz")
+    if [[ $edition != cli ]]; then
+        macos+=("$prefix-$edition-macos-arm64.dmg")
+        windows+=("$prefix-$edition-windows-x86_64-setup.exe" "$prefix-$edition-windows-x86_64.zip")
+    fi
+done
 packages=("${linux[@]}" "${macos[@]}" "${windows[@]}")
 
 check_files() {
@@ -43,7 +50,8 @@ manifest() {
     local file size digest separator=""
     printf '{"version":"%s","packages":[' "$version"
     for file in "${packages[@]}"; do
-        size=$(stat -c %s "$file")
+        size=$(wc -c < "$file")
+        size=$((size))
         (( size > 0 && size <= 134217728 )) || fail "Unsupported update size for $file"
         digest=$(sha256sum "$file")
         printf '%s{"file":"%s","size":%s,"sha256":"%s"}' "$separator" "$file" "$size" "${digest%% *}"
@@ -120,9 +128,12 @@ draft() {
     gh release create "$tag" "${flags[@]}" --notes-file - "${files[@]}" <<NOTES
 Built from $GITHUB_SHA. Verify downloads with SHA256SUMS and GitHub artifact attestations.
 
-Windows x64: per-user installer or portable ZIP, unsigned.
-Linux x86-64: Ubuntu 24.04 DEB or tar.gz with system libraries.
-Apple silicon: ad hoc signed DMG, without Developer ID or notarization.
+Choose CLI for terminal monitoring and configuration, Lite for desktop widgets or Full for the Rune window.
+Lite and Full both include the CLI. Choose an edition manually when upgrading from a release without edition names.
+
+Windows x64 ships unsigned ZIPs and per-user installers for Lite and Full.
+Linux x86-64 ships Ubuntu 24.04 DEBs and tar.gz archives with system library dependencies.
+Apple silicon ships a CLI tar.gz and ad hoc signed DMGs without Developer ID or notarization.
 NOTES
     id=$(api 'releases?per_page=100' --paginate | jq -ser --arg tag "$tag" '
         [.[][] | select(.tag_name == $tag)] | select(length == 1) | .[0].id') ||

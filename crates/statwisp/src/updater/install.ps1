@@ -7,14 +7,15 @@ $portable = $env:SW_PORTABLE -eq '1'
 $payload = $env:SW_PAYLOAD
 $stage = [IO.Path]::GetDirectoryName($payload)
 if ([IO.Path]::GetFileName($stage) -notlike 'statwisp-*') { throw 'Invalid staging directory' }
-$backup = [IO.Path]::Combine($stage, 'previous.exe')
+$files = @('statwisp-cli.exe', 'statwisp.exe')
+if ($env:SW_EDITION -eq 'full') { $files += 'statwisp-rune.exe' }
 $start = [Diagnostics.ProcessStartInfo]::new($target)
 $start.UseShellExecute = $false
 if ($env:SW_CONFIG) { $start.Arguments = [string][char]34 + $env:SW_CONFIG + [char]34 }
 
 function Assert-StatWispRegistration($ExpectedVersion) {
     $record = Get-ItemProperty -LiteralPath $key
-    if ($record.DisplayName -cne 'StatWisp' -or $record.DisplayVersion -cne $ExpectedVersion -or
+    if ($record.Edition -cne $env:SW_EDITION -or $record.DisplayName -cne 'StatWisp' -or $record.DisplayVersion -cne $ExpectedVersion -or
         !$record.InstallLocation -or ![IO.Path]::IsPathRooted($record.InstallLocation) -or
         [IO.Path]::GetFullPath([IO.Path]::Combine($record.InstallLocation, 'statwisp.exe')) -ne $target -or
         [IO.File]::Exists($marker)) {
@@ -35,11 +36,16 @@ try {
     } else {
         Assert-StatWispRegistration $env:SW_CURRENT
     }
-    [IO.File]::Open($target, 'Open', 'ReadWrite', 'None').Dispose()
-    [IO.File]::Copy($target, $backup)
+    foreach ($name in $files) {
+        $file = [IO.Path]::Combine($directory, $name)
+        [IO.File]::Open($file, 'Open', 'ReadWrite', 'None').Dispose()
+        [IO.File]::Copy($file, [IO.Path]::Combine($stage, "previous-$name"))
+    }
     $canRestore = $true
     if ($portable) {
-        [IO.File]::Copy($payload, $target, $true)
+        foreach ($name in $files) {
+            [IO.File]::Copy([IO.Path]::Combine($stage, $name), [IO.Path]::Combine($directory, $name), $true)
+        }
     } else {
         # NSIS consumes the unquoted remainder of the command line after /D=.
         $arguments = '/S /UPDATE /D=' + $directory
@@ -54,11 +60,18 @@ try {
     $version = $check.StandardOutput.ReadToEnd().Trim()
     $check.WaitForExit()
     if ($check.ExitCode -ne 0 -or $version -cne ('StatWisp ' + $env:SW_VERSION)) { throw 'Unexpected installed version' }
+    $probe.Arguments = '--edition'
+    $check = [Diagnostics.Process]::Start($probe)
+    $edition = $check.StandardOutput.ReadToEnd().Trim()
+    $check.WaitForExit()
+    if ($check.ExitCode -ne 0 -or $edition -cne $env:SW_EDITION) { throw 'Unexpected installed edition' }
     [Diagnostics.Process]::Start($start) | Out-Null
     $canRestore = $false
 } catch {
     if ($canRestore) {
-        [IO.File]::Copy($backup, $target, $true)
+        foreach ($name in $files) {
+            [IO.File]::Copy([IO.Path]::Combine($stage, "previous-$name"), [IO.Path]::Combine($directory, $name), $true)
+        }
         $canRestore = $false
         if (!$portable) {
             try {

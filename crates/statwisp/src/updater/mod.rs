@@ -17,6 +17,11 @@ use serde::Deserialize;
 use std::{env, fs, io, path::Path, process::Command, sync::atomic::AtomicBool};
 use tempfile::TempDir;
 
+pub const EDITION: &str = if cfg!(feature = "full") {
+    "full"
+} else {
+    "lite"
+};
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES: &str = "https://github.com/yilong-musk/statwisp/releases";
 const LATEST: &str = "https://api.github.com/repos/yilong-musk/statwisp/releases/latest";
@@ -93,7 +98,7 @@ fn verify(
     if manifest.version != version.to_string() {
         return Err(invalid());
     }
-    let expected = format!("StatWisp-{version}-{suffix}");
+    let expected = format!("StatWisp-{version}-{EDITION}-{suffix}");
     let mut matches = manifest.packages.into_iter().filter(|p| p.file == expected);
     let package = matches.next().ok_or_else(invalid)?;
     if matches.next().is_some()
@@ -181,7 +186,7 @@ impl Download {
         let exe = env::current_exe()?;
         let suffix =
             platform::suffix(&exe).ok_or_else(|| io::Error::other("Unsupported installation"))?;
-        if self.package.file != format!("StatWisp-{}-{suffix}", self.version) {
+        if self.package.file != format!("StatWisp-{}-{EDITION}-{suffix}", self.version) {
             return Err(io::Error::other("Installation changed"));
         }
         platform::install(self, &exe)
@@ -216,6 +221,10 @@ fn probe(exe: &Path, version: &Version) -> io::Result<()> {
         || String::from_utf8_lossy(&result.stdout).trim() != format!("StatWisp {version}")
     {
         return Err(io::Error::other("Installed version check failed"));
+    }
+    let result = command(exe).arg("--edition").output()?;
+    if !result.status.success() || String::from_utf8_lossy(&result.stdout).trim() != EDITION {
+        return Err(io::Error::other("Installed edition check failed"));
     }
     Ok(())
 }
@@ -257,7 +266,8 @@ mod tests {
             write!(key, "{byte:02x}").expect("string");
         }
         let version = Version::new(1, 2, 3);
-        let data = br#"{"version":"1.2.3","packages":[{"file":"StatWisp-1.2.3-linux-x86_64.deb","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}"#;
+        let data = r#"{"version":"1.2.3","packages":[{"file":"StatWisp-1.2.3-EDITION-linux-x86_64.deb","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}"#.replace("EDITION", EDITION);
+        let data = data.as_bytes();
         let signature = signing.sign(data).to_bytes();
         let check = |data: &[u8], version: &Version, suffix: &str| {
             verify(&key, data, &signature, version, suffix)
