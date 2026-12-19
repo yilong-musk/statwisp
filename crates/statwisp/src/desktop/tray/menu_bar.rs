@@ -4,7 +4,7 @@ use block2::RcBlock;
 use objc2::{AnyThread, MainThreadMarker, rc::Retained, runtime::Bool};
 use objc2_app_kit::{
     NSAppearance, NSAutoresizingMaskOptions, NSBezierPath, NSCellImagePosition, NSColor, NSImage,
-    NSImageView, NSMenu, NSWindowOcclusionState, NSWindowOrderingMode,
+    NSImageView, NSWindowOrderingMode,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, ns_string};
 use statwisp::{
@@ -24,7 +24,6 @@ use super::super::{
 #[derive(Default)]
 pub(super) struct MenuBar {
     display: Display,
-    paired_on: Option<NSRect>,
 }
 
 #[derive(Default)]
@@ -40,7 +39,6 @@ struct Strip {
     view: View,
     metrics: Vec<Metric>,
     skin: Skin,
-    paired: bool,
 }
 
 impl MenuBar {
@@ -67,42 +65,18 @@ impl MenuBar {
             if !matches!(self.display, Display::Gauge(_)) {
                 button.setImagePosition(NSCellImagePosition::ImageOnly);
                 tray.set_title(None::<&str>);
-                tray.set_show_menu_on_left_click(true);
             }
             self.display = Display::Gauge(level);
-            self.paired_on = None;
             return Ok(());
         }
         let previous = match &self.display {
             Display::Readings(strip, _) => Some(strip.as_ref()),
             _ => None,
         };
-        let window = button.window();
-        let screen = window
-            .as_ref()
-            .and_then(|window| window.screen())
-            .map(|screen| screen.frame());
-        // Keep the narrower layout until the display or selection changes to avoid resize loops.
-        let selection_changed = previous.is_none_or(|old| old.metrics != draft.metrics);
-        let display_changed = self.paired_on.is_some() && screen != self.paired_on;
-        if selection_changed || display_changed || draft.metrics.len() < 2 {
-            self.paired_on = None;
-        } else if self.paired_on.is_none()
-            && let Some(window) = window
-            && window.frame().size.height > 0.
-            && NSMenu::menuBarVisible(main)
-            && !window
-                .occlusionState()
-                .contains(NSWindowOcclusionState::Visible)
-        {
-            self.paired_on = screen;
-        }
         let view = View::for_taskbar(runtime.reading());
-        let paired = self.paired_on.is_some();
         let skin = draft.overlay.skin;
-        if !selection_changed
-            && let Some(old) = previous
-            && old.paired == paired
+        if let Some(old) = previous
+            && old.metrics == draft.metrics
             && old.skin == skin
             && old.view.matches_metrics(&view, &draft.metrics)
         {
@@ -113,7 +87,6 @@ impl MenuBar {
             view,
             metrics: draft.metrics.clone(),
             skin,
-            paired,
         });
         let width = strip.width();
         let resized = previous.is_none_or(|old| old.width() != width);
@@ -127,7 +100,6 @@ impl MenuBar {
             button.setImage(Some(&spacer));
             button.setImagePosition(NSCellImagePosition::ImageOnly);
             tray.set_title(None::<&str>);
-            tray.set_show_menu_on_left_click(false);
         }
         let image_view = match &self.display {
             Display::Readings(_, view) => view.clone(),
@@ -151,28 +123,9 @@ impl MenuBar {
 
 impl Strip {
     fn columns(&self) -> impl Iterator<Item = (&[Metric], f64)> {
-        let mut full = columns(&self.metrics);
-        let mut pairs = self.metrics.chunks(2);
-        std::iter::from_fn(move || {
-            if self.paired {
-                pairs.next().map(|pair| {
-                    (
-                        pair,
-                        if pair.iter().any(|m| m.is_sensor()) {
-                            40.
-                        } else if pair.iter().any(|m| m.is_network()) {
-                            35.
-                        } else {
-                            31.
-                        },
-                    )
-                })
-            } else {
-                full.next().map(|(column, width)| {
-                    let gap = if column[0].is_network() { 0. } else { 2. };
-                    (column, f64::from(width) + gap)
-                })
-            }
+        columns(&self.metrics).map(|(column, width)| {
+            let gap = if column[0].is_network() { 0. } else { 2. };
+            (column, f64::from(width) + gap)
         })
     }
 
@@ -200,7 +153,7 @@ impl Strip {
         let mut x = 0.;
         for (column, width) in self.columns() {
             let metric = column[0];
-            if self.paired || metric.is_network() {
+            if metric.is_network() {
                 for (row, &metric) in column.iter().enumerate() {
                     let reading = self.view.meter(metric);
                     let y = if column.len() == 1 {
@@ -208,63 +161,26 @@ impl Strip {
                     } else {
                         5. + row as f64 * 11.
                     };
-                    let size = if self.paired { 8.5 } else { 10. };
-                    let prefix = if metric.is_network() {
-                        let tint = if metric == Metric::Download {
-                            palette.accent
-                        } else {
-                            palette.upload
-                        };
-                        for Rect(dx, dy, w, h) in network_arrow(metric, 4, 4) {
-                            canvas.fill(
-                                x + 5. + f64::from(dx),
-                                (y - 4.5).floor() + f64::from(dy),
-                                f64::from(w),
-                                f64::from(h),
-                                tint,
-                            );
-                        }
-                        11.
+                    let tint = if metric == Metric::Download {
+                        palette.accent
                     } else {
-                        let label = match metric {
-                            Metric::Download | Metric::Upload => unreachable!(),
-                            Metric::Cpu => "C",
-                            Metric::Ram => "M",
-                            Metric::Gpu => "G",
-                            Metric::Vram => "S",
-                            Metric::Read => "R",
-                            Metric::Write => "W",
-                            Metric::DiskActivity => "D",
-                            Metric::CpuFreq => "CF",
-                            Metric::CpuPower => "CP",
-                            Metric::GpuFreq => "GF",
-                            Metric::GpuPower => "GP",
-                        };
-                        for step in (1..=SEGMENTS).step_by(2) {
-                            canvas.fill(
-                                x,
-                                y + 4. - f64::from(step),
-                                2.,
-                                1.,
-                                palette.segment(step, 2, reading.lit),
-                            );
-                        }
-                        let label_width = if label.len() == 2 { 13. } else { 8. };
-                        canvas.text(
-                            label,
-                            NSPoint::new(x + 2. + label_width / 2., y),
-                            label_width,
-                            size,
-                            palette.muted,
-                            TextAlign::Center,
-                        );
-                        label_width + 2.
+                        palette.upload
                     };
+                    for Rect(dx, dy, w, h) in network_arrow(metric, 4, 4) {
+                        canvas.fill(
+                            x + 5. + f64::from(dx),
+                            (y - 4.5).floor() + f64::from(dy),
+                            f64::from(w),
+                            f64::from(h),
+                            tint,
+                        );
+                    }
+                    let prefix = 11.;
                     canvas.text(
                         &smol_str::format_smolstr!("{reading}"),
                         NSPoint::new(x + (width + prefix) / 2., y),
                         width - prefix,
-                        size,
+                        10.,
                         palette.text,
                         TextAlign::Center,
                     );

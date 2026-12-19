@@ -1,6 +1,7 @@
 schema_version = 1
 language = "en"
-metrics = ["download", "upload", "cpu", "ram", "gpu", "vram", "disk_activity"]
+# Omit metrics to use the platform defaults.
+# metrics = ["download", "upload", "cpu", "ram", "gpu", "vram", "disk_activity"]
 
 [sampling]
 interval_ms = 1000

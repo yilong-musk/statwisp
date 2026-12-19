@@ -9,7 +9,7 @@ StatWisp is a desktop system monitor for macOS, Windows and Linux, built with Ru
 | <img src="docs/images/macos-overlay.png" width="358" alt="Mac overlay with GPU usage and shared memory"> | ![Windows overlay with GPU usage and dedicated video memory](docs/images/windows-overlay-default.png) |
 | <img src="docs/images/macos-menu-bar.png" width="317" alt="Live readings in the macOS menu bar"> | ![Live readings beside the Windows notification area](docs/images/windows-taskbar-default.png) |
 
-The default view shows download and upload speeds, CPU, RAM, GPU, graphics memory and disk activity. Add disk transfer rates or CPU and GPU frequency and power where supported. Choose which readings to show and in what order. StatWisp samples local counters once a second by default and keeps no sample history. Menus and settings default to English. Metric labels always use English. Switch to Simplified or Traditional Chinese in [Settings](docs/usage.md#settings).
+The default view shows download and upload speeds, CPU, RAM, GPU and disk activity. Windows and Linux also show graphics memory by default. On Apple silicon, add **Shared** from **Metrics…** to see GPU memory usage. Add disk transfer rates or CPU and GPU frequency and power where supported. Choose which readings to show and in what order. StatWisp samples local counters once a second by default and keeps no sample history. Menus and settings default to English. Metric labels always use English. Switch to Simplified or Traditional Chinese in [Settings](docs/usage.md#settings).
 
 ## Platform status
 
@@ -17,7 +17,7 @@ StatWisp is a prototype. See the [release guide](docs/releases.md) for package f
 
 | Platform | Desktop integration | GPU readings |
 | --- | --- | --- |
-| [macOS](docs/usage.md#macos-controls) | Menu bar meters with an automatic [narrow layout](docs/images/macos-menu-bar-narrow.png) and an optional icon-only mode. The overlay supports click-through and all Spaces. | Apple silicon reports utilization and **Shared** memory when available. GPU readings are unavailable on Intel Macs. |
+| [macOS](docs/usage.md#macos-controls) | Menu bar meters with an optional icon-only mode. The overlay supports click-through and all Spaces. | Apple silicon reports utilization and **Shared** memory when available. GPU readings are unavailable on Intel Macs. |
 | [Windows](docs/usage.md#windows-taskbar) | Tray icon and a widget on the primary horizontal taskbar. The widget hides when space runs out. | NVIDIA usage and VRAM via NVAPI with an NVML fallback. |
 | [Linux](docs/platforms.md#linux) | [Overlay](docs/images/overlay.png) on X11 and Wayland. The tray needs a StatusNotifier host. Click-through requires X11 input shapes and an active tray. | NVIDIA usage and VRAM via NVML. |
 
@@ -68,7 +68,7 @@ Right-click the overlay to open the menu. On macOS, **⌘,** opens Settings and 
 | Task | Action |
 | --- | --- |
 | Move the overlay | Drag its header. |
-| Show or hide the overlay | On Windows, right-click the taskbar readings and toggle **Overlay**. On macOS, click the menu bar readings. |
+| Show or hide the overlay | Right-click the overlay and turn off **Overlay**. Use the tray or menu bar to show it again. |
 | Choose and reorder readings | Open [Metrics…](docs/usage.md#choose-and-order-metrics). Changes save immediately. |
 | Change appearance or sampling | Open [Settings…](docs/usage.md#settings), adjust the skin, size, opacity, interval or network interfaces, then choose **Save**. |
 | Pause or resume | Choose **Pause sampling** or **Resume sampling** from the menu. |

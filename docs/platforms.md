@@ -6,7 +6,7 @@ The targets advance together. A platform can offer a different presentation when
 
 | Capability | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| Status surface | Taskbar readings and a notification area icon with CPU gauge, tooltip and menu | Menu bar meters, automatic narrow layout, optional CPU icon and native menu | D-Bus StatusNotifierItem icon and menu where a host exists |
+| Status surface | Taskbar readings and a notification area icon with CPU gauge, tooltip and menu | Menu bar meters, optional CPU icon and native menu | D-Bus StatusNotifierItem icon and menu where a host exists |
 | Exact measurements | Selected readings in the taskbar and detailed readings in the tray menu | Selected readings in the menu bar and detailed readings in the tooltip and menu | Menu, plus tooltip if the host displays it |
 | Floating panel | Borderless window, monitor-aware placement | Borderless window with native scaling | X11 placement where honored. Wayland compositor controls placement |
 | Topmost mode | Request always-on-top | Request elevated window level and check Spaces behavior | Window-manager request on X11. Omit where unavailable on Wayland |
@@ -55,7 +55,7 @@ Use the [notification area](https://learn.microsoft.com/en-us/windows/win32/shel
 
 ### macOS
 
-Use an [NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusitem) through the tray backend. Create menu and window resources on the running main loop. When the full status item is occluded, try two readings per column. The user can also select a single CPU icon in Settings.
+Use an [NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusitem) through the tray backend. Create menu and window resources on the running main loop. Keep the reading layout stable when the status item is occluded. The user can also select a single CPU icon in Settings.
 
 - Change appearance, display scale and Spaces. Verify menu readability and avoid taking focus on each sample.
 - Hide every application window. Reopen from the status item, then quit from the menu.

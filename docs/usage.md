@@ -2,7 +2,13 @@
 
 [Build and run StatWisp](../README.md#run-from-source) before following this guide. Run `statwisp --version` or `statwisp -V` to print the version without opening the desktop app.
 
-Drag the header to move the overlay. **Right-click anywhere on the monitor** to pause or resume sampling, open settings, hide the overlay or quit. Select an action with a click or use the arrow keys and Enter. Press Escape or click outside the menu to dismiss it.
+Drag the header to move the overlay. **Right-click anywhere on the monitor** to open the overlay menu. Select an action with a click or use the arrow keys and Enter. Press Escape or click outside the menu to dismiss it.
+
+<img src="images/overlay-menu.png" width="180" alt="macOS overlay menu with Overlay and Menu bar widget switches">
+
+Turning off **Overlay** hides the monitor and saves that choice for the next launch. Use the tray or menu bar to show it again. The switch appears only when a tray or menu bar item is available.
+
+The second switch controls the readings independently of the overlay. On macOS, turn off **Menu bar widget** to keep just the CPU icon. Turn it back on to restore the readings. On Windows, **Taskbar widget** shows or hides the taskbar readings. Linux has no separate widget switch.
 
 ## Update StatWisp
 
@@ -11,8 +17,6 @@ In **Settings**, choose **Check for updates…** next to the current version. Yo
 ![Version and update controls in Settings](images/linux-settings-updates.png)
 
 **View release** opens the release notes on GitHub. Save or discard pending settings before choosing **Update and restart**. You can cancel a download until installation begins. If verification or installation fails, choose **Retry** or use **GitHub Releases** to download a package manually.
-
-![Check for updates in the Linux overlay menu](images/linux-updates-menu.png)
 
 **Settings → Check GitHub for updates daily** is off by default. Enabling it allows a check when due and every 24 hours while StatWisp runs. Only newer stable releases are offered. **Later** dismisses the prompt. **Skip version** suppresses automatic prompts for that version. Manual checks still show it. Downloads and installation always require your approval.
 
@@ -24,10 +28,10 @@ Source builds and builds without a trusted update key may offer only manual down
 
 ## Read the meters
 
-By default, the overlay keeps download and upload rates in the draggable header. The down arrow marks downloads and the up arrow marks uploads. Five vertical meters below the header light up from the bottom and show their readings underneath.
+By default, the overlay keeps download and upload rates in the draggable header. The down arrow marks downloads and the up arrow marks uploads. Vertical meters below the header light up from the bottom and show their readings underneath.
 
 - CPU, RAM, GPU and disk activity use ten segments, each covering ten percentage points.
-- On Apple silicon, **Shared** shows GiB of system memory in use by the GPU. The segments show its share of physical RAM. This memory is already part of system usage. Keep the existing `vram` key in your metric list.
+- On Apple silicon, the optional **Shared** meter (`vram`) shows GiB of system memory in use by the GPU. The segments show its share of physical RAM. This memory is already part of system usage.
 - On Windows and Linux with a supported NVIDIA driver, **VRAM** shows used and total memory on the first GPU. Its segments show the percentage in use.
 - **Disk** shows the percentage of the last interval spent handling I/O. Windows shows average activity across all physical disks, like the **Disk** column header on Task Manager’s **Processes** tab. Linux and macOS show the busiest physical disk. On macOS the estimate can include overlapping requests and stops at 100%.
 - **C.Freq** and **C.Pwr** show CPU frequency and power. The corresponding GPU meters use the **G.** prefix. All segments light at 6 GHz or 250 W for the CPU and 3 GHz or 500 W for the GPU. These scales only control the bars. The numbers can exceed them.
@@ -43,27 +47,23 @@ On Windows, network rates update at the sampling interval. StatWisp checks for a
 
 ## Choose and order metrics
 
-Right-click the overlay and choose **Metrics…**. The Windows taskbar widget, Windows tray icon and macOS menu bar readings offer the same shortcut. You can also open **Settings → Displayed metrics → Edit…**. Use **↑** and **↓** to move a reading. **Remove** moves it to the available list and **+ Add** appends it to the visible list. Keep at least one reading. **Reset defaults** restores download, upload, CPU, RAM, GPU, graphics memory and disk activity. Existing saved lists keep their order until edited or reset.
+Right-click the overlay and choose **Metrics…**. The Windows taskbar widget, Windows tray icon and macOS menu bar readings offer the same shortcut. You can also open **Settings → Displayed metrics → Edit…**. Use **↑** and **↓** to move a reading. **Remove** moves it to the available list and **+ Add** appends it to the visible list. Keep at least one reading. **Reset defaults** restores download, upload, CPU, RAM, GPU and disk activity. Windows and Linux also restore VRAM. On Apple silicon, use **+ Add** beside **Shared** to include it. Existing saved lists keep their order until edited or reset.
 
 ![Displayed metrics editor](images/windows-metrics.png)
 
-Changes save immediately and resize the overlay, Windows taskbar widget and macOS menu bar readings while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The tray menu includes the default readings, disk transfer rates and available readings from the selected CPU and GPU sensors. StatWisp only polls those sensors when selected. Without a tray, removing a metric also stops sampling its source once no other selected metric needs it. When added back, CPU and transfer rates need one full interval to appear.
+Changes save immediately and resize the overlay, Windows taskbar widget and macOS menu bar readings while you edit. With four or more readings, network rates at the start of the list appear in the overlay header. In other positions and smaller selections they appear as vertical meters. Adjacent network rates share a taskbar column, with the first rate on top. The tray menu includes the default readings, graphics memory, disk transfer rates and available readings from the selected CPU and GPU sensors. StatWisp only polls those sensors when selected. Without a tray, removing a metric also stops sampling its source once no other selected metric needs it. When added back, CPU and transfer rates need one full interval to appear.
 
 ## macOS controls
 
 The menu bar shows the selected metrics in order. Neighboring download and upload rates share one column. Other columns pair each value with a segmented meter. Network and disk rates use `K`, `M` and `G` for KiB/s, MiB/s and GiB/s. **Shared** uses GiB.
 
-| Full width | Narrow layout |
-| --- | --- |
-| ![Full menu bar readings](images/macos-menu-bar.png) | ![Two readings in each column](images/macos-menu-bar-narrow.png) |
+![Menu bar readings](images/macos-menu-bar.png)
 
-Click the readings to show or hide the overlay. Hover for the detailed readings. Right-click to pause, restore interaction, open **Metrics…** or change settings.
+Left-click or right-click the readings to open the same menu. Choose **Show overlay** or **Hide overlay** to change the overlay’s visibility. You can also pause, restore interaction, open **Metrics…** or change settings. Hover over the readings for details.
 
-Choose **Compact menu bar** from the menu bar item or the overlay’s right-click menu to switch between readings and a CPU icon. This shortcut saves immediately and keeps unrelated Settings edits pending. Each bright bar represents up to 20% CPU usage. A dash means the reading is unavailable. Click the icon to open the menu and turn **Compact menu bar** off to restore the readings.
+Choosing **Compact menu bar** from the menu bar item has the same effect as turning off **Menu bar widget** in the overlay menu. This shortcut saves immediately and keeps unrelated Settings edits pending. Each bright bar represents up to 20% CPU usage. A dash means the reading is unavailable. Click the icon to open the menu and turn **Compact menu bar** off to restore the readings.
 
-<img src="images/macos-menu.png" width="180" alt="Mac overlay menu with the Compact menu bar switch">
-
-If macOS hides the full item, StatWisp tries a narrower layout with two readings per column. The arrows show download and upload. **C**, **M**, **G**, **S**, **D**, **R** and **W** stand for CPU, RAM, GPU, shared memory, disk activity, disk reads and disk writes. A second letter **F** or **P** means frequency or power. The full layout returns on a display or metric selection change if space permits. If the menu bar is still crowded, activate StatWisp from the Dock and choose **StatWisp → Metrics…** to select fewer readings.
+StatWisp keeps the same layout across displays. If the menu bar runs out of space, macOS may hide the readings. Activate StatWisp from the Dock and choose **StatWisp → Metrics…** to select fewer readings, or enable **Compact menu bar** in Settings.
 
 Press **⌘,** while StatWisp is active or use **Settings…** in the menu bar. The following options default to off. Choose **Save** and **Back** to apply them to the monitor.
 
@@ -103,10 +103,10 @@ cargo run --locked -- config/statwisp.local.toml
 
 The desktop saves changes to the file you pass in. Keep the original example unchanged because it also supplies the defaults for new builds.
 
-- Choose **Overlay size** in Settings. With the default metrics, **Small** is 209 × 100, **Medium** is 253 × 116 and **Large** is 297 × 136 logical pixels. The app uses Medium when no size is saved. Select **Save**, then **Back** to use the new size. Width adjusts to the selected metrics.
+- Choose **Overlay size** in Settings. With the default metrics, **Small**, **Medium** and **Large** measure 186 × 100, 214 × 116 and 242 × 136 logical pixels on macOS. On Windows and Linux they measure 209 × 100, 253 × 116 and 297 × 136. The app uses Medium when no size is saved. Select **Save**, then **Back** to use the new size. Width adjusts to the selected metrics.
 - Choose a **Skin** to preview its colors in Settings. **Classic** is the default with colored meters. **Graphite** uses muted gray tones across the monitor, context menu and settings. Select **Save**, then **Back** to see the monitor.
 - Overlay opacity defaults to 80% and adjusts in five percentage points. Windows and macOS apply opacity to the whole monitor. X11 needs a compositor that supports window opacity. Wayland uses an opaque surface. Existing files keep their saved opacity. Sampling intervals adjust in 500 ms steps. Select one or more network interfaces, or choose **All** to clear the filter. The editor includes configured interfaces even when disconnected.
-- On Windows, the **Overlay** switch in the right-click menu also controls startup visibility. Other platforms have **Show overlay at startup** in Settings. **Always on top** requests pinning where supported. Wayland controls stacking.
+- On macOS and Linux, **Show overlay at startup** in Settings controls whether the overlay opens on the next launch. On Windows, use the **Overlay** switch in the taskbar or tray context menu. **Always on top** requests pinning where supported. Wayland controls stacking.
 - **Save** writes and applies the draft. **Discard** returns to the monitor without applying it. **Reload file** replaces the draft and active settings with a valid external edit. Exact intervals and opacity values can also be set in TOML.
 - If the file has been deleted, Save recreates it from the current draft. If the file contains invalid or conflicting changes, Save leaves it untouched. Correct the file if necessary and reload before editing again. Paused sampling stays paused.
 
