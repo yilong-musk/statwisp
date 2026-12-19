@@ -1,10 +1,10 @@
-use super::{Command, Frame, Palette, Rect};
+use super::{Command, Frame, Palette, Rect, Section};
 use crate::desktop::{Desktop, Surface};
 
 pub(in crate::desktop) struct Menu {
     pub items: Vec<(&'static str, Command, Option<bool>)>,
     pub selected: Option<usize>,
-    #[cfg(all(target_os = "linux", feature = "x11"))]
+    #[cfg(any(target_os = "macos", all(target_os = "linux", feature = "x11")))]
     pub was_focused: bool,
 }
 
@@ -14,11 +14,7 @@ impl Menu {
         let labels = draft.language.labels();
         let mut items = Vec::new();
         if app.tray.is_some() {
-            let visible = if app.editor.is_some() {
-                draft.overlay.visible
-            } else {
-                app.main.is_some()
-            };
+            let visible = app.overlay.is_some();
             items.push((
                 labels.overlay,
                 Command::SetVisibility(Surface::Overlay, !visible),
@@ -46,14 +42,15 @@ impl Menu {
             Command::TogglePause,
             None,
         ));
-        items.push((labels.open_metrics, Command::Metrics, None));
-        items.push((labels.open_settings, Command::Settings, None));
+        items.push((labels.open_main, Command::Open(Section::Overview), None));
+        items.push((labels.open_metrics, Command::Open(Section::Metrics), None));
+        items.push((labels.open_settings, Command::Open(Section::Settings), None));
         items.push((labels.check_updates, Command::CheckUpdates, None));
         items.push((labels.quit, Command::Quit, None));
         Self {
             items,
             selected: None,
-            #[cfg(all(target_os = "linux", feature = "x11"))]
+            #[cfg(any(target_os = "macos", all(target_os = "linux", feature = "x11")))]
             was_focused: false,
         }
     }

@@ -32,7 +32,7 @@ impl Native {
     ) -> Result<Self, Box<dyn Error>> {
         let mut attrs = Window::default_attributes()
             .with_title(title)
-            .with_decorations(false)
+            .with_decorations(options.decorated)
             .with_resizable(false)
             .with_active(options.activate && !options.strip && !options.click_through)
             .with_window_level(if options.pin {
@@ -48,7 +48,7 @@ impl Native {
         {
             use winit::platform::windows::WindowAttributesExtWindows;
             attrs = attrs
-                .with_skip_taskbar(true)
+                .with_skip_taskbar(!options.decorated)
                 .with_drag_and_drop(false)
                 .with_visible(false);
         }

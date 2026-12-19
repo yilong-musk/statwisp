@@ -58,17 +58,22 @@ impl Sources {
     }
 
     fn for_metrics(metrics: &[Metric], tray: bool) -> Self {
+        let detailed_tooltip = tray && cfg!(target_os = "macos");
         Self {
             cpu: tray || metrics.contains(&Metric::Cpu),
             memory: tray || metrics.contains(&Metric::Ram),
             network: tray || metrics.iter().any(|m| m.is_network()),
-            disk: tray || metrics.contains(&Metric::Read) || metrics.contains(&Metric::Write),
-            activity: tray || metrics.contains(&Metric::DiskActivity),
+            disk: detailed_tooltip
+                || metrics.contains(&Metric::Read)
+                || metrics.contains(&Metric::Write),
+            activity: detailed_tooltip || metrics.contains(&Metric::DiskActivity),
             cpu_freq: metrics.contains(&Metric::CpuFreq),
             cpu_power: metrics.contains(&Metric::CpuPower),
             gpu_freq: metrics.contains(&Metric::GpuFreq),
             gpu_power: metrics.contains(&Metric::GpuPower),
-            gpu: tray || metrics.contains(&Metric::Gpu) || metrics.contains(&Metric::Vram),
+            gpu: detailed_tooltip
+                || metrics.contains(&Metric::Gpu)
+                || metrics.contains(&Metric::Vram),
         }
     }
 }

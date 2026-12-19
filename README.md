@@ -17,7 +17,7 @@ StatWisp is a prototype. See the [release guide](docs/releases.md) for package f
 
 | Platform | Desktop integration | GPU readings |
 | --- | --- | --- |
-| [macOS](docs/usage.md#macos-controls) | Menu bar meters with an optional icon-only mode. The overlay supports click-through and all Spaces. | Apple silicon reports utilization and **Shared** memory when available. GPU readings are unavailable on Intel Macs. |
+| [macOS](docs/usage.md#macos-controls) | Menu bar meters with an optional icon-only mode. The Dock icon follows the main window. The overlay supports click-through and all Spaces. | Apple silicon reports utilization and **Shared** memory when available. GPU readings are unavailable on Intel Macs. |
 | [Windows](docs/usage.md#windows-taskbar) | Tray icon and a widget on the primary horizontal taskbar. The widget hides when space runs out. | NVIDIA usage and VRAM via NVAPI with an NVML fallback. |
 | [Linux](docs/platforms.md#linux) | [Overlay](docs/images/overlay.png) on X11 and Wayland. The tray needs a StatusNotifier host. Click-through requires X11 input shapes and an active tray. | NVIDIA usage and VRAM via NVML. |
 
@@ -63,7 +63,7 @@ The script builds for the host architecture and writes `StatWisp.app`, a DMG and
 
 ## Using StatWisp
 
-Right-click the overlay to open the menu. On macOS, **⌘,** opens Settings and **⌘Q** quits.
+StatWisp opens a [live overview](docs/usage.md) with **Displayed metrics** and **Settings** in the sidebar. Close the window to keep monitoring in the background. Choose **Open StatWisp** from the status menu or the overlay’s right-click menu to bring it back. Choose **Quit** from either menu to stop the app. On macOS, **⌘,** opens Settings, **⌘W** closes the main window and **⌘Q** quits.
 
 | Task | Action |
 | --- | --- |

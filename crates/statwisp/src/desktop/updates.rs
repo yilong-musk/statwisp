@@ -166,13 +166,7 @@ impl Desktop {
         }
         let size = LogicalSize::new(WIDTH as u32, HEIGHT as u32);
         let labels = self.runtime.settings().draft().language.labels();
-        match Native::open(
-            el,
-            labels.update_title,
-            size,
-            self.placement.resolve(size, el),
-            Options::default(),
-        ) {
+        match Native::open(el, labels.update_title, size, None, Options::default()) {
             Ok(native) => self.updates.window = Some(native),
             Err(e) => eprintln!("Cannot open updates: {e}"),
         }
@@ -222,10 +216,7 @@ impl Desktop {
             Action::Retry if matches!(u.state, State::Failed(_) | State::Current) => {
                 u.check(&self.proxy)
             }
-            Action::Install
-                if matches!(u.state, State::Available(_))
-                    && !self.editor.as_ref().is_some_and(|e| e.dirty) =>
-            {
+            Action::Install if matches!(u.state, State::Available(_)) && !self.editor.dirty => {
                 let State::Available(update) =
                     std::mem::replace(&mut u.state, State::Downloading(0))
                 else {
@@ -292,9 +283,7 @@ impl Desktop {
             Message::Checked(Err(e)) => failed(e, labels.check_failed),
             Message::Progress(n) => State::Downloading(n),
             Message::Downloaded(Err(e)) => failed(e, labels.download_failed),
-            Message::Downloaded(Ok(_)) if self.editor.as_ref().is_some_and(|e| e.dirty) => {
-                State::Failed(labels.unsaved)
-            }
+            Message::Downloaded(Ok(_)) if self.editor.dirty => State::Failed(labels.unsaved),
             Message::Downloaded(Ok(download)) => {
                 u.start(&self.proxy, move |_, _| {
                     Message::Installed(download.install())

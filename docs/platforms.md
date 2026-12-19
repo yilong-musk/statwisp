@@ -7,7 +7,7 @@ The targets advance together. A platform can offer a different presentation when
 | Capability | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | Status surface | Taskbar readings and a notification area icon with CPU gauge, tooltip and menu | Menu bar meters, optional CPU icon and native menu | D-Bus StatusNotifierItem icon and menu where a host exists |
-| Exact measurements | Selected readings in the taskbar and detailed readings in the tray menu | Selected readings in the menu bar and detailed readings in the tooltip and menu | Menu, plus tooltip if the host displays it |
+| Exact measurements | Selected readings in the taskbar and a summary in the tray tooltip | Selected readings in the menu bar and details in the tooltip | Tooltip if the host displays it |
 | Floating panel | Borderless window, monitor-aware placement | Borderless window with native scaling | X11 placement where honored. Wayland compositor controls placement |
 | Topmost mode | Request always-on-top | Request elevated window level and check Spaces behavior | Window-manager request on X11. Omit where unavailable on Wayland |
 | Click-through | Disabled | AppKit with a menu bar item | X11 with Shape 1.1 and a tray. Disabled on Wayland |
@@ -59,7 +59,7 @@ Use an [NSStatusItem](https://developer.apple.com/documentation/appkit/nsstatusi
 
 - Change appearance, display scale and Spaces. Verify menu readability and avoid taking focus on each sample.
 - Hide every application window. Reopen from the status item, then quit from the menu.
-- With click-through enabled, check recovery through the Dock, the application menu and a second launch when the menu bar is crowded.
+- Verify that the Dock icon appears at launch, stays when minimized, disappears on main window close and returns when the window reopens. Check that Quit from both the overlay and the menu bar stops the process. With click-through enabled, check recovery from the menu bar and with `open -n` when the menu bar is crowded. Verify that a status item failure restores the Dock icon and an interactive window.
 
 ### Linux
 

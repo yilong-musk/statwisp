@@ -1,3 +1,4 @@
+mod dashboard;
 mod editor;
 mod menu;
 mod metrics;
@@ -5,9 +6,10 @@ mod palette;
 mod updates;
 
 use super::Command;
+pub(super) use dashboard::{MAIN_SIZE, Section};
 pub(super) use editor::{Edit, Editor};
 pub(super) use menu::Menu;
-pub(super) use metrics::{METRICS_HEIGHT, MetricEdit};
+pub(super) use metrics::MetricEdit;
 pub(super) use palette::Palette;
 use statwisp::{
     i18n::Labels,
@@ -19,7 +21,6 @@ use winit::dpi::LogicalSize;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Page {
     Monitor,
-    Settings,
     ConfirmQuit,
 }
 
@@ -33,7 +34,6 @@ impl Page {
                     .dimensions_for(&settings.draft().metrics);
                 LogicalSize::new(w.into(), h.into())
             }
-            Self::Settings => LogicalSize::new(416, Editor::HEIGHT as u32),
             Self::ConfirmQuit => LogicalSize::new(300, 112),
         }
     }

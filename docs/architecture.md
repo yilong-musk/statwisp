@@ -4,11 +4,13 @@
 
 ## What the user sees
 
-The default overlay shows two network rates and four meters on macOS (214 × 116). Windows and Linux include a fifth meter for graphics memory (253 × 116). A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) uses the same item order on all platforms. The overlay switch comes first when a status item is available. Windows and macOS add a second switch for taskbar or menu bar readings. All platforms then offer pause or resume, metric editing, settings, update checks and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar and tray share the same context menu. Visibility switches save immediately, preserving pending edits in Settings. Left-clicking the tray icon opens its native menu with detailed readings and recovery controls.
+One [main window](../crates/statwisp/src/desktop/panel/dashboard.rs) hosts the live overview, metric list and settings. The overlay has its own window, visibility, position and input policy. Closing the main window releases its renderer and leaves sampling and the overlay alone. On macOS the app switches to regular activation while the main window is open and accessory activation when it closes, provided the status item works.
+
+The default overlay shows two network rates and four meters on macOS (214 × 116). Windows and Linux include a fifth meter for graphics memory (253 × 116). A user can hide the overlay, pause measurements, reload settings, restore interaction or quit from the status menu. The monitor’s [right-click menu](../crates/statwisp/src/desktop/panel/menu.rs) uses the same item order on all platforms. The overlay switch comes first when a status item is available. Windows and macOS add a second switch for taskbar or menu bar readings. All platforms then offer pause or resume, the overview, metric editing, settings, update checks and quit. The panel retains the open menu across sample updates. On Windows the overlay, taskbar and tray share the same context menu. Visibility switches save immediately, preserving pending edits in Settings. Left-clicking the tray icon opens its native menu with recovery controls.
 
 [Overlay on Windows](images/windows-overlay-default.png) · [Right-click menu](images/windows-menu.png)
 
-The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default. The overlay’s Menu bar widget switch and the status menu’s Compact menu bar option control the same preference with opposite states. Both shortcuts save only the compact preference and synchronize it with an open Settings draft. The menu and Mac tooltip show the default readings, graphics memory, both disk rates and available selected sensors.
+The tray icon encodes CPU in coarse steps. The Mac menu bar displays selected readings by default. The overlay’s Menu bar widget switch and the status menu’s Compact menu bar option control the same preference with opposite states. Both shortcuts save only the compact preference and synchronize it with an open Settings draft. Native status menus contain only actions. The tooltip shows CPU, RAM, network rates and selected CPU sensors. On macOS it also includes GPU usage, graphics memory, selected GPU sensors, disk activity and transfer rates.
 
 On Windows a [taskbar window](../crates/statwisp/src/desktop/taskbar.rs) shows the selected metrics independently of overlay visibility. The strip shares the overlay’s direction arrows, meter order and segment colors. It adapts contrast to the Windows system theme and combines adjacent segments in pairs on short taskbars. It uses the same commands as the tray. The taskbar has its own window handle and never writes overlay placement.
 
@@ -27,7 +29,8 @@ flowchart LR
     Loop -->|Status view| Tray[Tray or menu bar]
     Shell[Windows taskbar observer] -->|Available space| Loop
     Loop -->|Status view| Taskbar[Windows taskbar readings]
-    Loop -->|Request redraw| Overlay[Native window]
+    Loop -->|Request redraw| Main[Main window]
+    Loop -->|Request redraw| Overlay[Overlay]
     Loop -->|Pause, resume, configure, stop| Sampler
     Config[Validated settings] --> Loop
     Storage[Per-user files] -->|Startup or reload| Config
@@ -44,7 +47,7 @@ flowchart LR
 
 The application depends on the core. Keep platform libraries and configuration syntax in the application. A new sensor supplies values through the sampler. A new view consumes snapshots without opening a sensor. Extract a third crate only when there is another consumer or a dependency that must be isolated.
 
-The [panel](../crates/statwisp/src/desktop/panel.rs) lays out controls and meters in logical pixels. The [window adapter](../crates/statwisp/src/desktop/window.rs) routes input through the same rectangles used to draw controls. Each platform draws the resulting text and rectangles with its own renderer. The [metrics editor](../crates/statwisp/src/desktop/panel/metrics.rs) opens separately. Edits update the active configuration and the metric list in any pending settings draft, leaving unrelated fields untouched.
+The [panel](../crates/statwisp/src/desktop/panel.rs) lays out controls and meters in logical pixels. The [window adapter](../crates/statwisp/src/desktop/window.rs) routes input through the same rectangles used to draw controls. Each platform draws the resulting text and rectangles with its own renderer. The [metrics editor](../crates/statwisp/src/desktop/panel/metrics.rs) shares the main window with Settings. Edits update the active configuration and the metric list in any pending settings draft, leaving unrelated fields untouched.
 
 ## Measurement contract
 
@@ -76,11 +79,11 @@ The [desktop binary](../crates/statwisp/src/desktop/mod.rs) owns the native adap
 ## Runtime protocol for the desktop
 
 1. Run the `winit` event loop on the main thread. Install menu callbacks before registering the status item. Open the panel when requested, when startup settings fail validation or when the status item is unavailable.
-2. Create the sampler on its worker. Collect the default readings, graphics memory, disk transfer rates and selected sensors for a registered tray. The command-line probe requests every metric. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Application resume and changes to sampling reset the active baseline.
+2. Create the sampler on its worker. Collect the selected metrics and any additional readings the tray icon and tooltip need. The command-line probe requests every metric. Without a tray, refresh only the sources needed by the selected metrics. Reuse disk and network counter maps across samples. Newly enabled CPU and rate sources require a fresh baseline. Wait for a control message or the next monotonic deadline. Skip missed ticks. Pause stops periodic work. Application resume and changes to sampling reset the active baseline.
 3. Replace the latest update under a short-lived mutex. Send `SampleReady` only when the slot was empty. Post after unlocking. Stop the worker if delivery fails.
 4. The main thread awaits a typed event or the stale deadline. The receiver takes the newest sample under the same lock. It formats a shared `View` after unlocking. Menu and window commands use the event channel directly and never overwrite one another.
 5. Mark readings stale after three periods even when the worker stops. Pausing removes the deadline. A missing provider leaves the other metrics live.
-6. Compare each tray row with the previous formatted readings before updating native menu items. During sampling, replace only the displayed readings when they change. A status transition also refreshes the error and menu state. Settings and window commands still refresh the panel immediately. Hide removes the window while the event loop continues to handle tray commands. The application schedules no frame loop of its own.
+6. Refresh the tray icon and tooltip when their readings change. Update native menu labels when the language, overlay visibility, renderer status or pause state changes. A status transition also refreshes the error and menu state. Settings and window commands still refresh the panel immediately. Hide removes the window while the event loop continues to handle tray commands. The application schedules no frame loop of its own.
 7. Quit closes event delivery, wakes the worker, releases the native tray and panel on the main thread and joins the worker.
 
 Window visibility, click-through and sampling are independent. Hiding a view does not pause the tray. Losing the final control path must force the visible overlay back into interactive mode. See [recovery cases](platforms.md#recovery-cases).
@@ -100,10 +103,10 @@ The [example](../config/statwisp.example.toml) omits `metrics` so the desktop an
 | `overlay.always_on_top` | true | Apply when supported. Reloading a changed pin preference recreates the panel. |
 | `overlay.click_through` | false | Pass monitor clicks to the window underneath on macOS or X11 with a working status item. |
 | `macos.all_spaces` | false | Request all desktop Spaces for the monitor only. |
-| `macos.compact_menu_bar` | false | Replace live columns with a CPU icon and retain the tooltip and readings menu. |
+| `macos.compact_menu_bar` | false | Replace live columns with a CPU icon and retain the tooltip and action menu. |
 | `overlay.opacity_percent` | 80 | Integer from 20 through 100. Applies to the monitor window where supported. |
 | `overlay.skin` | `"classic"` | Use `"classic"` or `"graphite"`. Older files open in Classic until a skin is saved. |
-| `overlay.size` | `"medium"` | Select `"small"`, `"medium"` or `"large"`. See [overlay sizes](usage.md#settings) for dimensions with the default metrics. Width adapts to the selection. Settings and confirmation windows have independent sizes. |
+| `overlay.size` | `"medium"` | Select `"small"`, `"medium"` or `"large"`. See [overlay sizes](usage.md#settings) for dimensions with the default metrics. Width adapts to the selection. The main and confirmation windows have independent sizes. |
 
 The [localized UI glossaries](../crates/statwisp/locales) document the interface strings for each language. The build generates a Rust struct from the English keys and initializes it for each language. Missing, extra and empty translations fail the build. The desktop embeds all three glossaries and refreshes cached labels on a language change, even while sampling is paused.
 
@@ -115,7 +118,7 @@ Default file locations use the current user's configuration directory.
 | macOS | `~/Library/Application Support/StatWisp/statwisp.toml` |
 | Linux | `$XDG_CONFIG_HOME/statwisp/statwisp.toml`, falling back to `~/.config/statwisp/statwisp.toml` |
 
-The desktop reads settings at startup and on explicit reload. A missing default file uses the embedded example. A missing explicit path reports an error. Reload keeps the current visibility and pause state. If parsing fails, show the error and leave the original untouched. Reject invalid edits before updating running state. The desktop owns the [editor](../crates/statwisp/src/desktop/panel/editor.rs) draft independently of sample delivery. Opening the editor enumerates interface names once and includes configured names. Leaving the page discards pending edits. Reload replaces the draft only on success.
+The desktop reads settings at startup and on explicit reload. A missing default file uses the embedded example. A missing explicit path reports an error. Reload keeps the current visibility and pause state. If parsing fails, show the error and leave the original untouched. Reject invalid edits before updating running state. The desktop owns the [editor](../crates/statwisp/src/desktop/panel/editor.rs) draft independently of sample delivery. The interface list includes configured names. The draft survives page changes and closing the main window. Reload replaces the draft only on success.
 
 Save validates the draft, checks existing values against the active settings and edits the TOML document. A changed interface selection replaces the array, including any comments inside it. The writer re-parses the output, syncs a sibling temporary file and persists it before applying the new settings. New files use a no-clobber operation. Existing files use atomic replacement. The conflict check does not lock out concurrent writers. A failed save keeps the draft and current settings. Display-only changes preserve the sampling baseline.
 
@@ -123,7 +126,7 @@ Save validates the draft, checks existing values against the active settings and
 
 Before starting the worker, the [instance guard](../crates/statwisp/src/desktop/instance.rs) locks a file in a per-user directory keyed by desktop session and display variables. It prefers the runtime directory and falls back to local application data. A second launch creates a restore marker and signals a session-local event on Windows. The first process waits for that event on Windows or a filesystem notification on other platforms. It consumes the marker before forwarding the same restore command as the tray. The marker carries no payload. The operating system releases the lock on process exit.
 
-The [placement store](../crates/statwisp/src/desktop/placement.rs) keeps logical offsets from the display origin and a monitor name in `statwisp/placement.json` under the user state directory, falling back to local application data. Linux normally uses `~/.local/state/statwisp/placement.json`. The monitor saves on hide, page changes and normal exit. Missing or invalid state falls back to a centered window. A missing display falls back to the primary display. The settings window can move inward to fit while retaining the original monitor position. Wayland skips positioning.
+The [placement store](../crates/statwisp/src/desktop/placement.rs) keeps logical offsets from the display origin and a monitor name in `statwisp/placement.json` under the user state directory, falling back to local application data. Linux normally uses `~/.local/state/statwisp/placement.json`. The monitor saves on hide and normal exit. Without saved placement the overlay starts near the top right to leave the main window clear. A missing display falls back to the primary display. The main window uses independent system placement. Wayland skips positioning.
 
 Click-through requires a registered status item. The monitor uses AppKit’s `ignoresMouseEvents` on macOS and an empty input shape on X11. Settings and recovery open an interactive window. The controller recreates the window when its input mode changes, leaving the sampler intact.
 

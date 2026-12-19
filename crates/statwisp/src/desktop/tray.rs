@@ -9,7 +9,7 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
-use super::{Command, Event, Proxy};
+use super::{Command, Event, Proxy, Section};
 
 pub(super) fn install_handlers(proxy: &Proxy) {
     let target = std::sync::Arc::downgrade(proxy);
@@ -20,8 +20,11 @@ pub(super) fn install_handlers(proxy: &Proxy) {
             "compact" => Command::ToggleCompact,
             "restore" => Command::Restore,
             "pause" => Command::TogglePause,
-            "metrics" => Command::Metrics,
-            "settings" => Command::Settings,
+            "main" => Command::Open(Section::Overview),
+            #[cfg(target_os = "macos")]
+            "close_main" => Command::CloseMain,
+            "metrics" => Command::Open(Section::Metrics),
+            "settings" => Command::Open(Section::Settings),
             "updates" => Command::CheckUpdates,
             "quit" => Command::Quit,
             _ => return,
@@ -55,17 +58,13 @@ pub(super) fn install_handlers(proxy: &Proxy) {
 
 pub(super) struct Tray {
     native: TrayIcon,
-    summary: MenuItem,
-    graphics: MenuItem,
-    disk: MenuItem,
-    traffic: MenuItem,
+    main: MenuItem,
     overlay: MenuItem,
     pause: MenuItem,
     restore: MenuItem,
     settings: MenuItem,
     updates: MenuItem,
     quit: MenuItem,
-    #[cfg(target_os = "macos")]
     metrics: MenuItem,
     #[cfg(target_os = "macos")]
     menu_bar: menu_bar::MenuBar,
@@ -78,10 +77,7 @@ pub(super) struct Tray {
 
 impl Tray {
     pub fn new(labels: &Labels) -> Result<Self, Box<dyn Error>> {
-        let summary = MenuItem::new("StatWisp", false, None);
-        let graphics = MenuItem::new("GPU", false, None);
-        let disk = MenuItem::new("Disk", false, None);
-        let traffic = MenuItem::new("Starting", false, None);
+        let main = MenuItem::with_id("main", labels.open_main, true, None);
         let overlay = MenuItem::with_id("overlay", labels.show_overlay, true, None);
         let pause = MenuItem::with_id("pause", labels.pause, true, None);
         #[cfg(target_os = "macos")]
@@ -91,20 +87,15 @@ impl Tray {
         let settings = MenuItem::with_id("settings", labels.open_settings, true, None);
         let updates = MenuItem::with_id("updates", labels.check_updates, true, None);
         let quit = MenuItem::with_id("quit", labels.quit, true, None);
-        #[cfg(target_os = "macos")]
         let metrics = MenuItem::with_id("metrics", labels.open_metrics, true, None);
         let menu = Menu::with_items(&[
-            &summary,
-            &graphics,
-            &disk,
-            &traffic,
+            &main,
             &PredefinedMenuItem::separator(),
             &overlay,
             #[cfg(target_os = "macos")]
             &compact,
             &restore,
             &pause,
-            #[cfg(target_os = "macos")]
             &metrics,
             &settings,
             &updates,
@@ -121,17 +112,13 @@ impl Tray {
             .build()?;
         Ok(Self {
             native,
-            summary,
-            graphics,
-            disk,
-            traffic,
+            main,
             overlay,
             pause,
             restore,
             settings,
             updates,
             quit,
-            #[cfg(target_os = "macos")]
             metrics,
             #[cfg(target_os = "macos")]
             menu_bar: menu_bar::MenuBar::default(),
@@ -144,15 +131,14 @@ impl Tray {
     }
 
     pub fn set_language(&self, labels: &Labels) {
+        self.main.set_text(labels.open_main);
         self.restore.set_text(labels.restore);
         self.settings.set_text(labels.open_settings);
         self.updates.set_text(labels.check_updates);
         self.quit.set_text(labels.quit);
+        self.metrics.set_text(labels.open_metrics);
         #[cfg(target_os = "macos")]
-        {
-            self.metrics.set_text(labels.open_metrics);
-            self.compact.set_text(labels.compact);
-        }
+        self.compact.set_text(labels.compact);
     }
 
     pub fn update(
@@ -195,33 +181,26 @@ impl Tray {
         if last == Some(view) {
             return Ok(());
         }
-        let changed =
-            |metrics: &[Metric]| last.is_none_or(|old| !old.matches_metrics(view, metrics));
-        let summary_changed =
-            changed(&[Metric::Cpu, Metric::Ram, Metric::CpuFreq, Metric::CpuPower]);
-        let traffic_changed = changed(&[Metric::Download, Metric::Upload]);
-        let graphics_changed =
-            changed(&[Metric::Gpu, Metric::Vram, Metric::GpuFreq, Metric::GpuPower]);
-        let disk_changed = changed(&[Metric::DiskActivity, Metric::Read, Metric::Write]);
-        if summary_changed || traffic_changed || cfg!(target_os = "macos") {
-            let summary = view.summary();
-            let traffic = view.traffic();
-            if summary_changed {
-                self.summary.set_text(&summary);
-            }
-            if traffic_changed {
-                self.traffic.set_text(view.status.unwrap_or(&traffic));
-            }
-            let tooltip = format!("StatWisp · {}\n{summary}\n{traffic}", view.state());
+        const SUMMARY_METRICS: &[Metric] = &[
+            Metric::Cpu,
+            Metric::Ram,
+            Metric::CpuFreq,
+            Metric::CpuPower,
+            Metric::Download,
+            Metric::Upload,
+        ];
+        if cfg!(target_os = "macos")
+            || last.is_none_or(|old| !old.matches_metrics(view, SUMMARY_METRICS))
+        {
+            let tooltip = format!(
+                "StatWisp · {}\n{}\n{}",
+                view.state(),
+                view.summary(),
+                view.traffic()
+            );
             #[cfg(target_os = "macos")]
             let tooltip = format!("{tooltip}\n{}\n{}", view.graphics(), view.disk());
             self.native.set_tooltip(Some(tooltip))?;
-        }
-        if graphics_changed {
-            self.graphics.set_text(view.graphics());
-        }
-        if disk_changed {
-            self.disk.set_text(view.disk());
         }
         #[cfg(not(target_os = "macos"))]
         if last.and_then(|v| v.level) != view.level {
@@ -271,6 +250,8 @@ pub(super) fn app_menu(labels: &Labels) -> Result<Menu, Box<dyn Error>> {
         "StatWisp",
         true,
         &[
+            &MenuItem::with_id("main", labels.open_main, true, None),
+            &MenuItem::with_id("close_main", labels.close_main, true, shortcut(Code::KeyW)),
             &MenuItem::with_id("updates", labels.check_updates, true, None),
             &MenuItem::with_id("restore", labels.restore_app, true, None),
             &MenuItem::with_id("metrics", labels.open_metrics, true, None),

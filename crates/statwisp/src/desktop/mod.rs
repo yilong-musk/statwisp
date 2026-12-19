@@ -23,7 +23,7 @@ use linux::Renderer;
 #[cfg(target_os = "macos")]
 use macos::Renderer;
 
-use panel::{Edit, Editor, Menu, MetricEdit, Page, Palette};
+use panel::{Edit, Editor, Menu, MetricEdit, Page, Palette, Section};
 use placement::Placement;
 use statwisp::{runtime::Runtime, settings::Settings, view::View};
 use std::{
@@ -51,6 +51,7 @@ struct Options {
     activate: bool,
     click_through: bool,
     strip: bool,
+    decorated: bool,
     opacity: u8,
     #[cfg(target_os = "macos")]
     all_spaces: bool,
@@ -63,6 +64,7 @@ impl Default for Options {
             activate: true,
             click_through: false,
             strip: false,
+            decorated: false,
             opacity: 100,
             #[cfg(target_os = "macos")]
             all_spaces: false,
@@ -122,7 +124,9 @@ enum Surface {
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
     Drag,
-    Done,
+    Open(Section),
+    CloseMain,
+    Discard,
     Scroll(isize),
     Menu(PhysicalPosition<i32>),
     SetVisibility(Surface, bool),
@@ -133,10 +137,8 @@ enum Command {
     Close,
     Restore,
     Back,
-    Settings,
     CheckUpdates,
     Update(updates::Action),
-    Metrics,
     Metric(MetricEdit),
     Edit(Edit),
     Save,
@@ -158,8 +160,11 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
     let mut builder = EventLoop::<Event>::with_user_event();
     #[cfg(target_os = "macos")]
     {
-        use winit::platform::macos::EventLoopBuilderExtMacOS;
-        builder.with_default_menu(false);
+        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+        builder
+            .with_activation_policy(ActivationPolicy::Accessory)
+            .with_activate_ignoring_other_apps(false)
+            .with_default_menu(false);
     }
     let event_loop = builder.build().map_err(|e| e.to_string())?;
     let proxy = Arc::new(event_loop.create_proxy());
@@ -194,6 +199,7 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let view = View::from_reading(runtime.reading());
     let mut app = Desktop {
+        editor: Editor::new(runtime.settings(), &path, ""),
         runtime,
         proxy,
         path,
@@ -205,11 +211,11 @@ pub fn run(path: Option<PathBuf>) -> Result<(), String> {
         supports_click_through: cfg!(target_os = "macos"),
         force_interactive: false,
         tray: None,
-        main: None,
+        overlay: None,
         page: Page::Monitor,
-        editor: None,
+        section: Section::Overview,
         menu: None,
-        metrics: None,
+        main: None,
         metric_error: None,
         failure: None,
         renderer_failed: false,
@@ -240,11 +246,12 @@ struct Desktop {
     supports_click_through: bool,
     force_interactive: bool,
     tray: Option<Tray>,
-    main: Option<Native>,
+    overlay: Option<Native>,
     page: Page,
-    editor: Option<Editor>,
+    editor: Editor,
+    section: Section,
     menu: Option<(Native, Menu)>,
-    metrics: Option<Native>,
+    main: Option<Native>,
     metric_error: Option<String>,
     failure: Option<String>,
     renderer_failed: bool,
@@ -274,11 +281,12 @@ impl Desktop {
         }
         if &draft != active.draft() {
             let settings = draft.save(&self.path, active)?;
-            if let Some(editor) = &mut self.editor {
-                let pending = &mut editor.draft;
-                pending.overlay.visible = draft.overlay.visible;
-                pending.taskbar.visible = draft.taskbar.visible;
+            match surface {
+                Surface::Overlay => self.editor.draft.overlay.visible = enabled,
+                #[cfg(target_os = "windows")]
+                Surface::Taskbar => self.editor.draft.taskbar.visible = enabled,
             }
+            self.editor.update_dirty(&settings);
             self.runtime.configure(settings);
         }
         Ok(())
@@ -295,28 +303,59 @@ impl Desktop {
     fn register(&mut self) {
         match Tray::new(self.runtime.settings().draft().language.labels()) {
             Ok(tray) => self.tray = Some(tray),
-            Err(e) => eprintln!("Status item unavailable: {e}"),
+            Err(e) => {
+                eprintln!("Status item unavailable: {e}");
+                #[cfg(target_os = "macos")]
+                macos::set_dock_visible(true);
+            }
         }
     }
 
-    fn hide(&mut self) {
-        if let Some(native) = self.main.take()
+    fn open_main(&mut self, el: &ActiveEventLoop, section: Section) {
+        if section == Section::Settings {
+            self.editor.refresh_interfaces();
+        }
+        self.section = section;
+        if self.main.is_none() {
+            #[cfg(target_os = "macos")]
+            macos::set_dock_visible(true);
+            let options = Options {
+                decorated: true,
+                pin: false,
+                ..Default::default()
+            };
+            match Native::open(el, "StatWisp", panel::MAIN_SIZE, None, options) {
+                Ok(native) => self.main = Some(native),
+                Err(e) => {
+                    eprintln!("Main window unavailable: {e}");
+                    self.close_main();
+                    return;
+                }
+            }
+        }
+        if let Some(native) = &self.main {
+            native.window.set_minimized(false);
+            native.window.focus_window();
+            native.window.request_redraw();
+        }
+    }
+
+    fn close_main(&mut self) {
+        self.main = None;
+        #[cfg(target_os = "macos")]
+        macos::set_dock_visible(self.tray.is_none());
+    }
+
+    fn hide_overlay(&mut self) {
+        if let Some(native) = self.overlay.take()
             && self.page == Page::Monitor
         {
             self.placement.remember(&native.window);
         }
-        self.editor = None;
     }
 
-    fn show(&mut self, el: &ActiveEventLoop, page: Page) {
-        if let Some(native) = &self.main
-            && page == self.page
-            && page == Page::Settings
-        {
-            native.window.focus_window();
-            return;
-        }
-        self.hide();
+    fn show_overlay(&mut self, el: &ActiveEventLoop, page: Page) {
+        self.hide_overlay();
         self.page = page;
         let settings = self.runtime.settings();
         let size = page.size(settings);
@@ -334,13 +373,10 @@ impl Desktop {
             all_spaces: page == Page::Monitor && settings.draft().macos.all_spaces,
             ..Default::default()
         };
-        match Native::open(el, "StatWisp", size, position, options) {
+        match Native::open(el, "StatWisp Overlay", size, position, options) {
             Ok(native) => {
                 self.renderer_failed = false;
-                self.main = Some(native);
-                if page == Page::Settings {
-                    self.editor = Some(Editor::new(settings, &self.path, ""));
-                }
+                self.overlay = Some(native);
             }
             Err(e) => {
                 self.renderer_failed = true;
@@ -356,10 +392,10 @@ impl Desktop {
 
     fn lost_tray(&mut self, el: &ActiveEventLoop) {
         self.tray = None;
+        #[cfg(target_os = "macos")]
+        macos::set_dock_visible(true);
         self.force_interactive = true;
-        if self.main.is_none() || self.page != Page::Settings {
-            self.show(el, Page::Monitor);
-        }
+        self.show_overlay(el, Page::Monitor);
     }
 
     fn refresh(&mut self, el: &ActiveEventLoop, sample: bool) {
@@ -367,7 +403,7 @@ impl Desktop {
         if let Some(tray) = &mut self.tray
             && let Err(e) = tray.update(
                 &view,
-                self.main.is_some(),
+                self.overlay.is_some(),
                 &self.runtime,
                 self.renderer_failed,
             )
@@ -378,12 +414,19 @@ impl Desktop {
         self.runtime.set_tray_available(self.tray.is_some());
         #[cfg(target_os = "windows")]
         self.taskbar.sync(el, &self.proxy, &self.runtime);
+        let changed = !sample
+            || !self
+                .view
+                .matches_metrics(&view, &self.runtime.settings().draft().metrics);
+        if let Some(native) = &self.overlay
+            && (!sample || (self.page == Page::Monitor && changed))
+        {
+            native.request_redraw();
+        }
         if let Some(native) = &self.main
             && (!sample
-                || (self.page == Page::Monitor
-                    && !self
-                        .view
-                        .matches_metrics(&view, &self.runtime.settings().draft().metrics)))
+                || self.view.status != view.status
+                || (changed && self.section == Section::Overview))
         {
             native.request_redraw();
         }
@@ -432,11 +475,9 @@ impl Desktop {
         match draft.save(&self.path, active) {
             Ok(settings) => {
                 self.metric_error = None;
-                if let Some(editor) = &mut self.editor {
-                    editor.draft.metrics = draft.metrics;
-                }
+                self.editor.draft.metrics = draft.metrics;
                 self.runtime.configure(settings);
-                if let Some(native) = &self.main
+                if let Some(native) = &self.overlay
                     && self.page == Page::Monitor
                 {
                     let size = Page::Monitor.size(self.runtime.settings());
@@ -448,9 +489,6 @@ impl Desktop {
                 }
             }
             Err(e) => self.metric_error = Some(e),
-        }
-        if let Some(native) = &self.metrics {
-            native.window.request_redraw();
         }
     }
 
@@ -475,14 +513,7 @@ impl Desktop {
             Command::TogglePause => self.runtime.toggle_pause(),
             Command::Restore => {
                 self.force_interactive = true;
-                self.show(
-                    el,
-                    if self.editor.is_some() {
-                        Page::Settings
-                    } else {
-                        Page::Monitor
-                    },
-                );
+                self.show_overlay(el, Page::Monitor);
             }
             #[cfg(target_os = "macos")]
             Command::ToggleCompact => {
@@ -491,96 +522,62 @@ impl Desktop {
                 draft.macos.compact_menu_bar = !draft.macos.compact_menu_bar;
                 match draft.save(&self.path, active) {
                     Ok(settings) => {
-                        if let Some(editor) = &mut self.editor {
-                            editor.draft.macos.compact_menu_bar = draft.macos.compact_menu_bar;
-                            editor.update_dirty(&settings);
-                        }
+                        self.editor.draft.macos.compact_menu_bar = draft.macos.compact_menu_bar;
+                        self.editor.update_dirty(&settings);
                         self.runtime.configure(settings);
                     }
                     Err(error) => {
                         self.error = Some(error);
-                        self.show(el, Page::Settings);
+                        self.open_main(el, Section::Settings);
                     }
                 }
             }
             Command::SetVisibility(surface, enabled) => {
                 if let Err(error) = self.set_visibility(surface, enabled) {
                     self.error = Some(error);
-                    self.show(el, Page::Settings);
-                } else if surface == Surface::Overlay && self.editor.is_none() {
+                    self.open_main(el, Section::Settings);
+                } else if surface == Surface::Overlay {
                     if enabled {
-                        self.show(el, Page::Monitor);
+                        self.show_overlay(el, Page::Monitor);
                     } else if self.tray.is_some() {
-                        self.hide();
+                        self.hide_overlay();
                     }
                 }
             }
-            Command::ToggleOverlay if self.main.is_none() => {
+            Command::ToggleOverlay if self.overlay.is_none() => {
                 self.force_interactive = false;
-                self.show(el, Page::Monitor);
+                self.show_overlay(el, Page::Monitor);
             }
             Command::Close | Command::ToggleOverlay => {
                 if self.tray.is_some() {
-                    self.hide();
+                    self.hide_overlay();
                 } else {
-                    self.show(el, Page::ConfirmQuit);
+                    self.show_overlay(el, Page::ConfirmQuit);
                 }
             }
             Command::Back => {
                 #[cfg(target_os = "windows")]
                 if self.tray.is_some() && !self.runtime.settings().overlay().visible {
-                    self.hide();
+                    self.hide_overlay();
                     self.refresh(el, false);
                     return;
                 }
-                self.show(el, Page::Monitor);
+                self.show_overlay(el, Page::Monitor);
             }
-            Command::Settings => self.show(el, Page::Settings),
-            Command::Metrics => {
-                if let Some(native) = &self.metrics {
-                    native.window.focus_window();
-                    return;
-                }
-                let size = LogicalSize::new(344, panel::METRICS_HEIGHT as u32);
-                match Native::open(
-                    el,
-                    self.runtime
-                        .settings()
-                        .draft()
-                        .language
-                        .labels()
-                        .metrics_title,
-                    size,
-                    self.placement.resolve(size, el),
-                    Options::default(),
-                ) {
-                    Ok(native) => {
-                        self.metrics = Some(native);
-                        self.metric_error = None;
-                    }
-                    Err(e) => {
-                        self.error = Some(e.to_string());
-                        self.show(el, Page::Settings);
-                    }
-                }
-            }
-            Command::Done => self.metrics = None,
+            Command::Open(section) => self.open_main(el, section),
+            Command::CloseMain => self.close_main(),
             Command::Metric(edit) => self.metric(el, edit),
-            Command::Scroll(delta) => {
-                if let Some(editor) = &mut self.editor {
-                    editor.scroll(delta);
-                }
-            }
-            Command::Edit(edit) => {
-                if let Some(editor) = &mut self.editor {
-                    editor.edit(edit, self.runtime.settings());
-                }
+            Command::Scroll(delta) => self.editor.scroll(delta),
+            Command::Edit(edit) => self.editor.edit(edit, self.runtime.settings()),
+            Command::Discard => {
+                self.editor = Editor::new(self.runtime.settings(), &self.path, "");
+                self.editor.refresh_interfaces();
+                self.error = None;
             }
             Command::Save | Command::Reload => {
-                let Some(editor) = &self.editor else { return };
                 let saving = cmd == Command::Save;
                 let result = if saving {
-                    editor.draft.save(&self.path, self.runtime.settings())
+                    self.editor.draft.save(&self.path, self.runtime.settings())
                 } else {
                     read_settings(&self.path, false)
                 };
@@ -595,7 +592,8 @@ impl Desktop {
                         } else {
                             labels.reloaded
                         };
-                        self.editor = Some(Editor::new(&settings, &self.path, notice));
+                        self.editor = Editor::new(&settings, &self.path, notice);
+                        self.editor.refresh_interfaces();
                         let language_changed =
                             settings.draft().language != self.runtime.settings().draft().language;
                         self.runtime.configure(settings);
@@ -606,11 +604,8 @@ impl Desktop {
                             #[cfg(target_os = "macos")]
                             self.install_app_menu();
                         }
-                        if let Some(native) = &self.metrics {
-                            if language_changed {
-                                native.window.set_title(labels.metrics_title);
-                            }
-                            native.window.request_redraw();
+                        if self.overlay.is_some() && self.page == Page::Monitor {
+                            self.show_overlay(el, Page::Monitor);
                         }
                     }
                     Err(e) => self.error = Some(e),
@@ -660,11 +655,17 @@ impl ApplicationHandler<Event> for Desktop {
         }
         #[cfg(not(target_os = "linux"))]
         self.register();
-        if self.error.is_some() {
-            self.show(el, Page::Settings);
-        } else if self.tray.is_none() || self.runtime.settings().overlay().visible {
-            self.show(el, Page::Monitor);
+        if self.tray.is_none() || self.runtime.settings().overlay().visible {
+            self.show_overlay(el, Page::Monitor);
         }
+        self.open_main(
+            el,
+            if self.error.is_some() {
+                Section::Settings
+            } else {
+                Section::Overview
+            },
+        );
         self.refresh(el, false);
     }
 
@@ -705,16 +706,15 @@ impl ApplicationHandler<Event> for Desktop {
         {
             match event {
                 WindowEvent::RedrawRequested => native.draw(|f| menu.draw(f, p)),
-                // X11 reports the initial focus state before the window manager activates the popup.
-                #[cfg(all(target_os = "linux", feature = "x11"))]
+                // AppKit and X11 can report focus loss before the popup becomes key.
+                #[cfg(any(target_os = "macos", all(target_os = "linux", feature = "x11")))]
                 WindowEvent::Focused(true) => menu.was_focused = true,
                 #[cfg(all(target_os = "linux", feature = "x11"))]
                 WindowEvent::Focused(false)
                     if !menu.was_focused
                         && winit::platform::x11::ActiveEventLoopExtX11::is_x11(el) => {}
-                // AppKit can queue the initial focus loss before the popup becomes key.
                 #[cfg(target_os = "macos")]
-                WindowEvent::Focused(false) if native.window.has_focus() => {}
+                WindowEvent::Focused(false) if !menu.was_focused || native.window.has_focus() => {}
                 WindowEvent::Focused(false) | WindowEvent::CloseRequested => self.menu = None,
                 WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
                     match event.logical_key {
@@ -779,7 +779,7 @@ impl ApplicationHandler<Event> for Desktop {
                         p,
                         settings.draft().language.labels(),
                         &self.updates.state,
-                        self.editor.as_ref().is_some_and(|e| e.dirty),
+                        self.editor.dirty,
                     )
                 });
             } else if let Some(cmd) = native.input(event) {
@@ -791,47 +791,66 @@ impl ApplicationHandler<Event> for Desktop {
             }
             return;
         }
-        if let Some(native) = &mut self.metrics
+        if let Some(native) = &mut self.main
             && native.window.id() == id
         {
             if matches!(event, WindowEvent::RedrawRequested) {
-                native.draw(|f| f.metrics(p, settings.draft(), self.metric_error.as_deref()));
+                #[cfg(target_os = "linux")]
+                let wayland = winit::platform::wayland::ActiveEventLoopExtWayland::is_wayland(el);
+                #[cfg(not(target_os = "linux"))]
+                let wayland = false;
+                native.draw(|f| {
+                    let palette = Palette::for_skin(self.editor.draft.overlay.skin);
+                    let labels = self.editor.draft.language.labels();
+                    f.sidebar(
+                        palette,
+                        labels,
+                        self.section,
+                        &self.view,
+                        &self.runtime,
+                        self.editor.dirty,
+                    );
+                    match self.section {
+                        Section::Overview => f.overview(
+                            palette,
+                            labels,
+                            settings,
+                            &self.view,
+                            self.tray.is_some().then_some(self.overlay.is_some()),
+                        ),
+                        Section::Metrics => {
+                            f.metrics(palette, &self.editor.draft, self.metric_error.as_deref())
+                        }
+                        Section::Settings => self.editor.draw(
+                            f,
+                            self.error.as_deref(),
+                            self.supports_click_through && self.tray.is_some(),
+                            wayland,
+                        ),
+                    }
+                });
             } else if let Some(cmd) = native.input(event) {
                 match cmd {
-                    Command::Back | Command::Close | Command::Done => self.metrics = None,
-                    Command::Metric(_) => self.command(el, cmd),
-                    _ => {}
+                    Command::Back | Command::Close => self.command(el, Command::CloseMain),
+                    Command::Menu(_) => {}
+                    Command::Scroll(_) if self.section != Section::Settings => {}
+                    _ => self.command(el, cmd),
                 }
             }
             return;
         }
-        if let Some(native) = &mut self.main
+        if let Some(native) = &mut self.overlay
             && native.window.id() == id
         {
             if matches!(event, WindowEvent::RedrawRequested) {
                 native.draw(|f| match self.page {
                     Page::Monitor => f.monitor(settings, &self.view),
-                    Page::Settings => {
-                        if let Some(editor) = &mut self.editor {
-                            #[cfg(target_os = "linux")]
-                            let wayland =
-                                winit::platform::wayland::ActiveEventLoopExtWayland::is_wayland(el);
-                            #[cfg(not(target_os = "linux"))]
-                            let wayland = false;
-                            editor.draw(
-                                f,
-                                self.error.as_deref(),
-                                self.supports_click_through && self.tray.is_some(),
-                                wayland,
-                            );
-                        }
-                    }
                     Page::ConfirmQuit => f.confirm(p, settings.draft().language.labels()),
                 });
             } else if let Some(cmd) = native.input(event) {
                 match cmd {
                     Command::Back if self.page == Page::Monitor => self.menu = None,
-                    Command::Scroll(_) if self.page != Page::Settings => {}
+                    Command::Scroll(_) => {}
                     Command::Menu(_) if self.page != Page::Monitor => {}
                     _ => self.command(el, cmd),
                 }
@@ -852,9 +871,9 @@ impl ApplicationHandler<Event> for Desktop {
         self.updates.stop();
         self.runtime.stop();
         self.tray = None;
-        self.hide();
+        self.hide_overlay();
         self.menu = None;
-        self.metrics = None;
+        self.main = None;
         #[cfg(target_os = "windows")]
         {
             self.taskbar = taskbar::Taskbar::default();
